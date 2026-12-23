@@ -16,6 +16,9 @@ A native offline Android app (built with Flutter & Material 3) for scaling and s
 - **Timeline tab:** 3- or 4-day cold bulk ferment toggle and target bake date/time picker that computes every step backward to Day 1
 - **Utilities:** `1g` / `0.1g` precision toggle, reset to original recipe, clipboard copy, haptic feedback, system light/dark Material 3 theme, and custom pizza slice launcher icon
 
+## Install APK
+A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is included at [`releases/poolish-pizza-dough-v1.0.0.apk`](releases/poolish-pizza-dough-v1.0.0.apk).
+
 ## Development
 
 ```bash
