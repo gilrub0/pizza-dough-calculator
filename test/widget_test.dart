@@ -328,18 +328,22 @@ void main() {
     );
     expect(find.text('Sign in with Google'), findsOneWidget);
     expect(find.text('Google Cloud Setup (one-time)'), findsOneWidget);
+    await tester.tap(find.text('Google Cloud Setup (one-time)'));
+    await tester.pumpAndSettle();
     expect(find.text(debugKeystoreSha1), findsOneWidget);
+    await tester.tap(find.text('Google Cloud Setup (one-time)'));
+    await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
       find.text('Link an Existing Form to Track Results'),
-      300,
+      250,
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Link an Existing Form to Track Results'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Form Results & RSVPs'),
-      300,
+      250,
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Form Results & RSVPs'), findsOneWidget);

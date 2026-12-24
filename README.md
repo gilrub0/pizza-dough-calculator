@@ -34,10 +34,10 @@ Only **one person** (the app owner) needs to do this for the signed APK — othe
 3. Create an **Android** OAuth Client ID with:
    - Package name: `com.poolish.pizza_dough_calculator`
    - SHA-1: `D2:22:7A:5B:3C:F1:60:00:B3:63:5A:31:8B:6B:DA:17:75:D6:F0:51`
-4. Create a **Web application** OAuth Client ID in the same project and paste its Client ID into the app's **Google Cloud Setup** section (saved on device).
+4. Create a **Web application** OAuth Client ID in the same project and paste its Client ID into the app's **Google Cloud Setup** section (already pre-configured in the release APK).
 
 ## Install APK
-A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is included at [`releases/pizza-night-v1.4.0.apk`](releases/pizza-night-v1.4.0.apk).
+A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is included at [`releases/pizza-night-v1.4.1.apk`](releases/pizza-night-v1.4.1.apk).
 
 ## Development
 

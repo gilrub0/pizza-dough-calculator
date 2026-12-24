@@ -15,8 +15,11 @@ const List<String> googleFormsScopes = [
 const String androidPackageName = 'com.poolish.pizza_dough_calculator';
 const String debugKeystoreSha1 =
     'D2:22:7A:5B:3C:F1:60:00:B3:63:5A:31:8B:6B:DA:17:75:D6:F0:51';
-const String compileTimeServerClientId =
-    String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID', defaultValue: '');
+const String compileTimeServerClientId = String.fromEnvironment(
+  'GOOGLE_SERVER_CLIENT_ID',
+  defaultValue:
+      '593064806156-ev9vemumkfirjqnhssl1nfgfbft9sl63.apps.googleusercontent.com',
+);
 
 const String oauthPlaygroundUrl =
     'https://developers.google.com/oauthplayground';
