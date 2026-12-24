@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 enum ScaleMode { balls, flour }
@@ -31,6 +32,68 @@ class ToppingItem {
         id: json['id'] as String? ?? '${DateTime.now().microsecondsSinceEpoch}',
         name: json['name'] as String? ?? '',
         checked: json['checked'] as bool? ?? false,
+      );
+}
+
+class PizzaEvent {
+  final String title;
+  final String location;
+  final String note;
+  final String formUrl;
+  final int expectedGuests;
+  final int? dateTimeMillis;
+
+  const PizzaEvent({
+    this.title = 'Pizza Night',
+    this.location = '',
+    this.note = '',
+    this.formUrl = '',
+    this.expectedGuests = 4,
+    this.dateTimeMillis,
+  });
+
+  DateTime? get dateTime => dateTimeMillis != null
+      ? DateTime.fromMillisecondsSinceEpoch(dateTimeMillis!)
+      : null;
+
+  PizzaEvent copyWith({
+    String? title,
+    String? location,
+    String? note,
+    String? formUrl,
+    int? expectedGuests,
+    int? dateTimeMillis,
+    bool clearDateTime = false,
+  }) {
+    return PizzaEvent(
+      title: title ?? this.title,
+      location: location ?? this.location,
+      note: note ?? this.note,
+      formUrl: formUrl ?? this.formUrl,
+      expectedGuests: expectedGuests ?? this.expectedGuests,
+      dateTimeMillis:
+          clearDateTime ? null : (dateTimeMillis ?? this.dateTimeMillis),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'location': location,
+        'note': note,
+        'formUrl': formUrl,
+        'expectedGuests': expectedGuests,
+        'dateTimeMillis': dateTimeMillis,
+      };
+
+  factory PizzaEvent.fromJson(Map<String, dynamic> json) => PizzaEvent(
+        title: (json['title'] as String?)?.trim().isNotEmpty == true
+            ? json['title'] as String
+            : 'Pizza Night',
+        location: json['location'] as String? ?? '',
+        note: json['note'] as String? ?? '',
+        formUrl: json['formUrl'] as String? ?? '',
+        expectedGuests: (json['expectedGuests'] as num?)?.toInt() ?? 4,
+        dateTimeMillis: (json['dateTimeMillis'] as num?)?.toInt(),
       );
 }
 
@@ -283,24 +346,24 @@ List<CalendarReminder> buildCalendarReminders(
 
   return [
     CalendarReminder(
-      uid: 'pizzzza-$stamp-1@pizzzza.app',
-      title: 'pizzzza: Make Poolish ($ballsText)',
+      uid: 'pizza-night-$stamp-1@pizzanight.app',
+      title: 'pizza night: Make Poolish ($ballsText)',
       description:
           'Mix ${fmtGrams(r.poolishFlour, highPrecision: hp)} flour, ${fmtGrams(r.poolishWater, highPrecision: hp)} water, and ${fmtSmallGrams(r.yeast, highPrecision: hp)} yeast until smooth. Rest 1h at room temp, then refrigerate 24h.',
       start: bake.subtract(Duration(hours: 3 + bulkHours + 1 + 25)),
       end: bake.subtract(Duration(hours: 3 + bulkHours + 1 + 24)),
     ),
     CalendarReminder(
-      uid: 'pizzzza-$stamp-2@pizzzza.app',
-      title: 'pizzzza: Mix & Knead Main Dough',
+      uid: 'pizza-night-$stamp-2@pizzanight.app',
+      title: 'pizza night: Mix & Knead Main Dough',
       description:
           'Dissolve ${fmtGrams(r.poolishTotal, highPrecision: hp)} poolish into ${fmtGrams(r.remWater, highPrecision: hp)} water. Add ${fmtGrams(r.remFlour, highPrecision: hp)} flour, autolyse 20–30 min. Add ${fmtSmallGrams(r.salt, highPrecision: hp)} salt, knead smooth (~${fmtGrams(r.totalDough)} total).',
       start: bake.subtract(Duration(hours: 3 + bulkHours + 1)),
       end: bake.subtract(Duration(hours: 3 + bulkHours)),
     ),
     CalendarReminder(
-      uid: 'pizzzza-$stamp-3@pizzzza.app',
-      title: 'pizzzza: Start Cold Bulk (${cfg.coldBulkDays} Days)',
+      uid: 'pizza-night-$stamp-3@pizzanight.app',
+      title: 'pizza night: Start Cold Bulk (${cfg.coldBulkDays} Days)',
       description:
           'Place dough in an oiled, airtight container in the fridge for ${cfg.coldBulkDays} days.',
       start: bake.subtract(Duration(hours: 3 + bulkHours)),
@@ -309,16 +372,16 @@ List<CalendarReminder> buildCalendarReminders(
           ),
     ),
     CalendarReminder(
-      uid: 'pizzzza-$stamp-4@pizzzza.app',
-      title: 'pizzzza: Portion & Ball ($ballsText)',
+      uid: 'pizza-night-$stamp-4@pizzanight.app',
+      title: 'pizza night: Portion & Ball ($ballsText)',
       description:
           'Divide dough into $ballsText (~${fmtGrams(r.ballWeight)} each). Shape into tight balls and proof 2–4h at room temp. Blend sauce: ${fmtMuttiCans(r.muttiCansExact)} Mutti Polpa + ${r.garlicCloves} garlic confit cloves + spices.',
       start: bake.subtract(const Duration(hours: 3)),
       end: bake.subtract(const Duration(hours: 2, minutes: 30)),
     ),
     CalendarReminder(
-      uid: 'pizzzza-$stamp-5@pizzzza.app',
-      title: 'pizzzza: Bake Time! ($ballsText)',
+      uid: 'pizza-night-$stamp-5@pizzanight.app',
+      title: 'pizza night: Bake Time! ($ballsText)',
       description:
           'Preheat oven to max temp. Stretch, top with sauce, ${r.totalCheeseG}g cheese, and toppings. Bake!',
       start: bake,
@@ -346,7 +409,7 @@ String buildIcsFile(List<CalendarReminder> reminders) {
   final buf = StringBuffer()
     ..writeln('BEGIN:VCALENDAR')
     ..writeln('VERSION:2.0')
-    ..writeln('PRODID:-//pizzzza//Pizza Dough Calculator//EN')
+    ..writeln('PRODID:-//pizza night//Pizza Dough Calculator//EN')
     ..writeln('CALSCALE:GREGORIAN')
     ..writeln('METHOD:PUBLISH');
 
@@ -369,6 +432,120 @@ String buildIcsFile(List<CalendarReminder> reminders) {
 
   buf.writeln('END:VCALENDAR');
   return buf.toString();
+}
+
+List<String> resolveFormToppings(List<ToppingItem> toppings) {
+  final names = toppings
+      .map((t) => t.name.trim())
+      .where((n) => n.isNotEmpty)
+      .toSet()
+      .toList();
+  if (names.isEmpty) {
+    return const [
+      'Fresh basil',
+      'Mushrooms',
+      'Pepperoni',
+      'Olives',
+      'Red onion',
+    ];
+  }
+  return names;
+}
+
+String buildGoogleFormAppsScript({
+  required PizzaEvent event,
+  required String dateLabel,
+  required List<ToppingItem> toppings,
+}) {
+  final titleBase = event.title.trim().isEmpty ? 'Pizza Night' : event.title.trim();
+  final formTitle = dateLabel.isNotEmpty ? '$titleBase — $dateLabel' : titleBase;
+
+  final descParts = <String>[
+    'RSVP for $titleBase!',
+    if (dateLabel.isNotEmpty) 'When: $dateLabel',
+    if (event.location.trim().isNotEmpty) 'Where: ${event.location.trim()}',
+    if (event.note.trim().isNotEmpty) event.note.trim(),
+  ];
+
+  final toppingChoices = resolveFormToppings(toppings);
+  final jsTitle = jsonEncode(formTitle);
+  final jsDesc = jsonEncode(descParts.join('\n'));
+  final jsToppings = jsonEncode(toppingChoices);
+
+  return '''function createPizzaNightForm() {
+  var form = FormApp.create($jsTitle);
+  form.setDescription($jsDesc);
+
+  form.addTextItem()
+    .setTitle('Your name')
+    .setRequired(true);
+
+  form.addMultipleChoiceItem()
+    .setTitle('Are you coming?')
+    .setChoiceValues(['Yes, count me in!', 'Sorry, can\\'t make it'])
+    .setRequired(true);
+
+  form.addListItem()
+    .setTitle('How many are you? (if coming)')
+    .setChoiceValues(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])
+    .setRequired(false);
+
+  form.addCheckboxItem()
+    .setTitle('Which toppings would you like?')
+    .setChoiceValues($jsToppings)
+    .showOtherOption(true)
+    .setRequired(false);
+
+  form.addParagraphTextItem()
+    .setTitle('Comments / allergies / requests')
+    .setRequired(false);
+
+  Logger.log('Share this link with friends:\\n' + form.getPublishedUrl());
+  Logger.log('Edit your form:\\n' + form.getEditUrl());
+}''';
+}
+
+String buildFormQuestionsOutline({
+  required PizzaEvent event,
+  required String dateLabel,
+  required List<ToppingItem> toppings,
+}) {
+  final titleBase = event.title.trim().isEmpty ? 'Pizza Night' : event.title.trim();
+  final formTitle = dateLabel.isNotEmpty ? '$titleBase — $dateLabel' : titleBase;
+  final choices = resolveFormToppings(toppings);
+
+  final lines = [
+    formTitle,
+    if (event.location.trim().isNotEmpty) 'Where: ${event.location.trim()}',
+    if (event.note.trim().isNotEmpty) event.note.trim(),
+    '',
+    '1. Your name (Short answer, Required)',
+    '2. Are you coming? (Multiple choice, Required)',
+    '   - Yes, count me in!',
+    '   - Sorry, can\'t make it',
+    '3. How many are you? (Dropdown 1–10)',
+    '4. Which toppings would you like? (Checkboxes + Other)',
+    for (final c in choices) '   - $c',
+    '5. Comments / allergies / requests (Paragraph)',
+  ];
+  return lines.join('\n');
+}
+
+String buildEventInviteText({
+  required PizzaEvent event,
+  required String dateLabel,
+}) {
+  final titleBase = event.title.trim().isEmpty ? 'Pizza Night' : event.title.trim();
+  final lines = [
+    '🍕 You\'re invited to $titleBase!',
+    if (dateLabel.isNotEmpty) 'When: $dateLabel',
+    if (event.location.trim().isNotEmpty) 'Where: ${event.location.trim()}',
+    if (event.note.trim().isNotEmpty) event.note.trim(),
+    '',
+    'Please RSVP, share how many are coming, and pick your toppings here:',
+    event.formUrl.trim(),
+  ];
+  return lines.join('\n');
 }
 
 String fmtNumber(double val, {int decimals = 0}) {
@@ -420,7 +597,7 @@ String buildRecipeShareText(
       : '~${fmtNumber(r.exactBalls, decimals: 1)} dough balls (~${fmtGrams(r.ballWeight)} each)';
 
   final lines = [
-    'PIZZZZA — POOLISH PIZZA DOUGH',
+    'PIZZA NIGHT — POOLISH PIZZA DOUGH',
     'Yield: $yieldStr | ${fmtPct(cfg.hydration)} hydration | ~${fmtGrams(r.totalDough)} total',
     '',
     'TOTALS',

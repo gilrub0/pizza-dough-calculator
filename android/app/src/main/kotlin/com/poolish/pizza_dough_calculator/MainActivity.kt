@@ -2,6 +2,7 @@ package com.poolish.pizza_dough_calculator
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.provider.CalendarContract
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -19,16 +20,28 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "saveToGoogleKeep" -> {
-                        val title = call.argument<String>("title") ?: "pizzzza — Grocery List"
+                        val title = call.argument<String>("title") ?: "pizza night — Grocery List"
                         val text = call.argument<String>("text") ?: ""
                         result.success(openInGoogleKeep(title, text))
                     }
 
+                    "shareText" -> {
+                        val title = call.argument<String>("title") ?: "pizza night"
+                        val text = call.argument<String>("text") ?: ""
+                        result.success(sharePlainText(title, text))
+                    }
+
+                    "openUrl" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        result.success(openWebUrl(url))
+                    }
+
                     "addCalendarEvent" -> {
-                        val title = call.argument<String>("title") ?: "pizzzza"
+                        val title = call.argument<String>("title") ?: "pizza night"
                         val description = call.argument<String>("description") ?: ""
-                        val startMillis = call.argument<Long>("startMillis") ?: 0L
-                        val endMillis = call.argument<Long>("endMillis") ?: (startMillis + 30 * 60 * 1000L)
+                        val startMillis = call.argument<Number>("startMillis")?.toLong() ?: 0L
+                        val endMillis = call.argument<Number>("endMillis")?.toLong()
+                            ?: (startMillis + 30 * 60 * 1000L)
                         result.success(openCalendarInsert(title, description, startMillis, endMillis))
                     }
 
@@ -38,27 +51,74 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "loadToppings" -> {
-                        try {
-                            val file = File(filesDir, "toppings.json")
-                            result.success(if (file.exists()) file.readText() else null)
-                        } catch (e: Exception) {
-                            result.success(null)
-                        }
+                        result.success(readJsonFile("toppings.json"))
                     }
 
                     "saveToppings" -> {
-                        try {
-                            val json = call.argument<String>("json") ?: "[]"
-                            File(filesDir, "toppings.json").writeText(json)
-                            result.success(true)
-                        } catch (e: Exception) {
-                            result.success(false)
-                        }
+                        val json = call.argument<String>("json") ?: "[]"
+                        result.success(writeJsonFile("toppings.json", json))
+                    }
+
+                    "loadEvent" -> {
+                        result.success(readJsonFile("event.json"))
+                    }
+
+                    "saveEvent" -> {
+                        val json = call.argument<String>("json") ?: "{}"
+                        result.success(writeJsonFile("event.json", json))
                     }
 
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun readJsonFile(name: String): String? {
+        return try {
+            val file = File(filesDir, name)
+            if (file.exists()) file.readText() else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun writeJsonFile(name: String, content: String): Boolean {
+        return try {
+            File(filesDir, name).writeText(content)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sharePlainText(title: String, text: String): Boolean {
+        return try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            startActivity(Intent.createChooser(send, title))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openWebUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) {
+            return false
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun openInGoogleKeep(title: String, text: String): String {
@@ -130,7 +190,7 @@ class MainActivity : FlutterActivity() {
         return try {
             val dir = File(cacheDir, "calendar")
             if (!dir.exists()) dir.mkdirs()
-            val file = File(dir, "pizzzza_schedule.ics")
+            val file = File(dir, "pizza_night_schedule.ics")
             file.writeText(icsContent)
             val uri = FileProvider.getUriForFile(
                 this,
@@ -162,7 +222,7 @@ class MainActivity : FlutterActivity() {
                         putExtra(Intent.EXTRA_STREAM, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    startActivity(Intent.createChooser(share, "Import pizza timeline (.ics)"))
+                    startActivity(Intent.createChooser(share, "Import pizza night timeline (.ics)"))
                     "share"
                 }
             }

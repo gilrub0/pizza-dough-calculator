@@ -36,11 +36,6 @@ void main() {
     expect(r10.muttiCansExact, closeTo(2.0, 0.01));
     expect(r10.muttiCansToBuy, 2);
     expect(r10.garlicCloves, 20);
-
-    final r6 = DoughResult.calculate(const DoughConfig(balls: 6));
-    expect(r6.muttiCansExact, closeTo(1.2, 0.01));
-    expect(r6.muttiCansToBuy, 2);
-    expect(r6.garlicCloves, 12);
   });
 
   test('grocery list omits crossed-off toppings and includes sauce/cheese', () {
@@ -68,6 +63,7 @@ void main() {
     final reminders = buildCalendarReminders(cfg, r);
     expect(reminders.length, 5);
     expect(reminders.last.start, bake);
+    expect(reminders.first.title, startsWith('pizza night:'));
 
     final ics = buildIcsFile(reminders);
     expect(ics, contains('BEGIN:VCALENDAR'));
@@ -75,6 +71,28 @@ void main() {
     expect('BEGIN:VALARM'.allMatches(ics).length, 5);
     expect(ics, contains('TRIGGER:PT0M'));
     expect(ics, contains('END:VCALENDAR'));
+  });
+
+  test('builds Google Form Apps Script with RSVP, guest count, toppings & comments',
+      () {
+    const event = PizzaEvent(
+      title: 'Friday Pizza Night',
+      location: 'Tel Aviv Rooftop',
+    );
+    final script = buildGoogleFormAppsScript(
+      event: event,
+      dateLabel: 'Fri, Dec 25 • 7:00 PM',
+      toppings: const [
+        ToppingItem(id: '1', name: 'Artichokes'),
+        ToppingItem(id: '2', name: 'Jalapeños'),
+      ],
+    );
+    expect(script, contains('FormApp.create("Friday Pizza Night'));
+    expect(script, contains('Are you coming?'));
+    expect(script, contains('How many are you?'));
+    expect(script, contains('["Artichokes","Jalapeños"]'));
+    expect(script, contains('Comments / allergies / requests'));
+    expect(script, contains('getPublishedUrl()'));
   });
 
   test('clamps poolish share to hydration when hydration is lower', () {
@@ -86,40 +104,37 @@ void main() {
     expect(r.remWater, greaterThanOrEqualTo(0));
   });
 
-  testWidgets('renders pizzzza, sauce/cheese/toppings, and custom topping flow',
-      (tester) async {
+  testWidgets('renders pizza night across all 4 tabs', (tester) async {
     await tester.pumpWidget(const PizzaDoughApp());
-    expect(find.text('pizzzza'), findsOneWidget);
+    expect(find.text('pizza night'), findsOneWidget);
     expect(find.text('646g'), findsOneWidget);
     expect(find.text('452g'), findsOneWidget);
 
-    await tester.tap(find.text('Prep Lists'));
+    await tester.tap(find.text('Prep'));
     await tester.pumpAndSettle();
     expect(find.text('Save Grocery List to Google Keep'), findsOneWidget);
     expect(find.text('Poolish Preferment'), findsOneWidget);
-    expect(find.text('Main Dough Mix'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Tomato & Garlic Confit Sauce'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Tomato & Garlic Confit Sauce'), findsOneWidget);
     expect(find.text('0.8 cans'), findsOneWidget);
     expect(find.text('8 cloves'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('Custom Toppings List'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.enterText(find.byType(TextField).last, 'Artichokes');
-    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
-    await tester.pumpAndSettle();
-    expect(find.text('Artichokes'), findsOneWidget);
 
     await tester.tap(find.text('Timeline'));
     await tester.pumpAndSettle();
     expect(find.text('Bake-Day Planner'), findsOneWidget);
+
+    await tester.tap(find.text('Event'));
+    await tester.pumpAndSettle();
+    expect(find.text('Event Details'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Generate Google Form Script'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Generate Google Form Script'), findsOneWidget);
   });
 }

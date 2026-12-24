@@ -62,7 +62,7 @@ class PizzaDoughApp extends StatelessWidget {
     }
 
     return MaterialApp(
-      title: 'pizzzza',
+      title: 'pizza night',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,
       theme: buildTheme(lightScheme),
@@ -84,6 +84,7 @@ class DoughPalette {
   final Color sauceHeader;
   final Color cheeseHeader;
   final Color toppingsHeader;
+  final Color eventHeader;
   final Color border;
   final Color subtleBg;
   final Color mutedText;
@@ -100,6 +101,7 @@ class DoughPalette {
     required this.sauceHeader,
     required this.cheeseHeader,
     required this.toppingsHeader,
+    required this.eventHeader,
     required this.border,
     required this.subtleBg,
     required this.mutedText,
@@ -120,6 +122,7 @@ class DoughPalette {
         sauceHeader: Color(0xFFD14B3A),
         cheeseHeader: Color(0xFFE0B44C),
         toppingsHeader: Color(0xFF5D9C76),
+        eventHeader: Color(0xFF9C7FD1),
         border: Color(0xFF3A312C),
         subtleBg: Color(0xFF1A1513),
         mutedText: Color(0xFFB5A89F),
@@ -137,6 +140,7 @@ class DoughPalette {
       sauceHeader: Color(0xFFB8332A),
       cheeseHeader: Color(0xFFC6921E),
       toppingsHeader: Color(0xFF3E7A56),
+      eventHeader: Color(0xFF6B4FA0),
       border: Color(0xFFE5DCD1),
       subtleBg: Color(0xFFF5EFE6),
       mutedText: Color(0xFF6B5F57),
@@ -152,7 +156,8 @@ class CalculatorHomePage extends StatefulWidget {
 }
 
 class _CalculatorHomePageState extends State<CalculatorHomePage> {
-  static const _native = MethodChannel('com.poolish.pizza_dough_calculator/native');
+  static const _native =
+      MethodChannel('com.poolish.pizza_dough_calculator/native');
 
   static const _defaultToppings = <ToppingItem>[
     ToppingItem(id: 'starter_basil', name: 'Fresh basil'),
@@ -171,12 +176,17 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   ];
 
   DoughConfig _cfg = const DoughConfig();
+  PizzaEvent _event = const PizzaEvent();
   int _tabIndex = 0;
 
   late final TextEditingController _ballsCtrl;
   late final TextEditingController _flourCtrl;
   late final TextEditingController _weightCtrl;
   late final TextEditingController _toppingInputCtrl;
+  late final TextEditingController _eventTitleCtrl;
+  late final TextEditingController _eventLocationCtrl;
+  late final TextEditingController _eventNoteCtrl;
+  late final TextEditingController _formUrlCtrl;
 
   final Set<String> _checkedItems = {};
   List<ToppingItem> _toppings = List<ToppingItem>.from(_defaultToppings);
@@ -189,7 +199,12 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     _flourCtrl = TextEditingController(text: '2720');
     _weightCtrl = TextEditingController(text: '280');
     _toppingInputCtrl = TextEditingController();
+    _eventTitleCtrl = TextEditingController(text: _event.title);
+    _eventLocationCtrl = TextEditingController(text: _event.location);
+    _eventNoteCtrl = TextEditingController(text: _event.note);
+    _formUrlCtrl = TextEditingController(text: _event.formUrl);
     _loadToppings();
+    _loadEvent();
   }
 
   @override
@@ -198,6 +213,10 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     _flourCtrl.dispose();
     _weightCtrl.dispose();
     _toppingInputCtrl.dispose();
+    _eventTitleCtrl.dispose();
+    _eventLocationCtrl.dispose();
+    _eventNoteCtrl.dispose();
+    _formUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -227,6 +246,42 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     } catch (_) {
       // Ignore in widget tests / non-Android hosts
     }
+  }
+
+  Future<void> _loadEvent() async {
+    try {
+      final raw = await _native.invokeMethod<String>('loadEvent');
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final loaded = PizzaEvent.fromJson(decoded);
+      if (!mounted) return;
+      setState(() {
+        _event = loaded;
+        if (loaded.dateTime != null) {
+          _cfg = _cfg.copyWith(targetBakeTime: loaded.dateTime);
+        }
+      });
+      _eventTitleCtrl.text = loaded.title;
+      _eventLocationCtrl.text = loaded.location;
+      _eventNoteCtrl.text = loaded.note;
+      _formUrlCtrl.text = loaded.formUrl;
+    } catch (_) {
+      // Ignore in widget tests / non-Android hosts
+    }
+  }
+
+  Future<void> _saveEvent() async {
+    try {
+      final jsonStr = jsonEncode(_event.toJson());
+      await _native.invokeMethod<bool>('saveEvent', {'json': jsonStr});
+    } catch (_) {
+      // Ignore in widget tests / non-Android hosts
+    }
+  }
+
+  void _updateEvent(PizzaEvent updated) {
+    setState(() => _event = updated);
+    _saveEvent();
   }
 
   void _addTopping(String rawName) {
@@ -332,7 +387,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     final ballsText = _cfg.mode == ScaleMode.balls
         ? '${result.exactBalls.round()} balls'
         : '~${fmtNumber(result.exactBalls, decimals: 1)} balls';
-    final title = 'pizzzza — Grocery List ($ballsText)';
+    final title = 'pizza night — Grocery List ($ballsText)';
     final text = buildGroceryListText(_cfg, result, toppings: _toppings);
 
     try {
@@ -344,7 +399,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       if (res == 'keep') {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Opened in Google Keep — tap ⋮ → Show checkboxes if desired'),
+            content: Text(
+                'Opened in Google Keep — tap ⋮ → Show checkboxes if desired'),
             duration: Duration(seconds: 3),
           ),
         );
@@ -375,6 +431,135 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         ),
       );
     }
+  }
+
+  Future<void> _openUrl(String url, {String? failMessage}) async {
+    try {
+      final ok = await _native.invokeMethod<bool>('openUrl', {'url': url});
+      if (ok != true && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(failMessage ?? 'Could not open link'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(failMessage ?? 'Could not open link on this device'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _shareInvite(String dateLabel) async {
+    if (_event.formUrl.trim().isEmpty) return;
+    HapticFeedback.lightImpact();
+    final inviteText =
+        buildEventInviteText(event: _event, dateLabel: dateLabel);
+    final title = _event.title.trim().isEmpty ? 'Pizza Night' : _event.title.trim();
+
+    try {
+      final ok = await _native.invokeMethod<bool>('shareText', {
+        'title': 'Share $title Invite',
+        'text': inviteText,
+      });
+      if (ok != true) {
+        await Clipboard.setData(ClipboardData(text: inviteText));
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Invite copied to clipboard'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: inviteText));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Invite copied to clipboard'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _createFormWithAppsScript(String dateLabel) async {
+    HapticFeedback.lightImpact();
+    final script = buildGoogleFormAppsScript(
+      event: _event,
+      dateLabel: dateLabel,
+      toppings: _toppings,
+    );
+    await Clipboard.setData(ClipboardData(text: script));
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Form script copied!'),
+        content: const SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Google Forms doesn\'t let Android apps create forms without Google Cloud OAuth. This ready-to-run script builds your exact form in seconds:',
+                style: TextStyle(fontSize: 13),
+              ),
+              SizedBox(height: 12),
+              Text('1. Tap "Open Apps Script" below.\n'
+                  '2. Replace the default code and Paste.\n'
+                  '3. Tap Run (approve permission once).\n'
+                  '4. Copy the published link from the Execution Log and paste it back here to share with friends!'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Done'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _openUrl(
+                'https://script.google.com/create',
+                failMessage: 'Open script.google.com/create in your browser',
+              );
+            },
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text('Open Apps Script'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openFormsNew(String dateLabel) async {
+    HapticFeedback.lightImpact();
+    final outline = buildFormQuestionsOutline(
+      event: _event,
+      dateLabel: dateLabel,
+      toppings: _toppings,
+    );
+    await Clipboard.setData(ClipboardData(text: outline));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Questions outline copied — opening forms.new'),
+        duration: Duration(seconds: 3),
+      ),
+    );
+    await _openUrl(
+      'https://forms.new',
+      failMessage: 'Open forms.new in your browser',
+    );
   }
 
   Future<void> _addSingleCalendarEvent(CalendarReminder reminder) async {
@@ -422,7 +607,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           'Importing ${reminders.length} timed reminders into Google Calendar',
         'calendar' =>
           'Importing ${reminders.length} timed reminders into Calendar',
-        'share' => 'Opened share sheet with pizzzza_schedule.ics',
+        'share' => 'Opened share sheet with pizza_night_schedule.ics',
         _ => 'Could not export calendar reminders',
       };
       ScaffoldMessenger.of(context).showSnackBar(
@@ -459,17 +644,34 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     );
     if (pickedTime == null || !mounted) return;
 
+    final chosen = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      pickedTime.hour,
+      pickedTime.minute,
+    );
+
     setState(() {
-      _cfg = _cfg.copyWith(
-        targetBakeTime: DateTime(
-          pickedDate.year,
-          pickedDate.month,
-          pickedDate.day,
-          pickedTime.hour,
-          pickedTime.minute,
-        ),
-      );
+      _cfg = _cfg.copyWith(targetBakeTime: chosen);
+      _event = _event.copyWith(dateTimeMillis: chosen.millisecondsSinceEpoch);
     });
+    _saveEvent();
+  }
+
+  void _clearBakeDateTime() {
+    setState(() {
+      _cfg = _cfg.copyWith(clearTargetBakeTime: true);
+      _event = _event.copyWith(clearDateTime: true);
+    });
+    _saveEvent();
+  }
+
+  String _fmtDateTime(DateTime dt) {
+    final loc = MaterialLocalizations.of(context);
+    final dateStr = loc.formatMediumDate(dt);
+    final timeStr = loc.formatTimeOfDay(TimeOfDay.fromDateTime(dt));
+    return '$dateStr • $timeStr';
   }
 
   @override
@@ -481,8 +683,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     final ballsLabel = _cfg.mode == ScaleMode.balls
         ? '${result.exactBalls.round()} ball${result.exactBalls.round() == 1 ? '' : 's'}'
         : '${fmtNumber(result.exactBalls, decimals: 1)} balls';
-
-    final uncheckedToppings = _toppings.where((t) => !t.checked).length;
 
     return Scaffold(
       appBar: AppBar(
@@ -496,7 +696,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                     size: 20, color: scheme.primary),
                 const SizedBox(width: 8),
                 const Text(
-                  'pizzzza',
+                  'pizza night',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                 ),
               ],
@@ -571,6 +771,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             _buildScaleTab(result, palette, scheme),
             _buildPrepTab(result, palette, scheme),
             _buildTimelineTab(result, palette, scheme),
+            _buildEventTab(result, palette, scheme),
           ],
         ),
       ),
@@ -592,21 +793,34 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             ),
             NavigationDestination(
               icon: Badge(
-                isLabelVisible: uncheckedToppings > 0 || _checkedItems.isNotEmpty,
+                isLabelVisible: _checkedItems.isNotEmpty,
                 label: Text('${_checkedItems.length}'),
                 child: const Icon(Icons.checklist_outlined),
               ),
               selectedIcon: Badge(
-                isLabelVisible: uncheckedToppings > 0 || _checkedItems.isNotEmpty,
+                isLabelVisible: _checkedItems.isNotEmpty,
                 label: Text('${_checkedItems.length}'),
                 child: const Icon(Icons.checklist_rounded),
               ),
-              label: 'Prep Lists',
+              label: 'Prep',
             ),
             const NavigationDestination(
               icon: Icon(Icons.schedule_outlined),
               selectedIcon: Icon(Icons.schedule_rounded),
               label: 'Timeline',
+            ),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: _event.formUrl.trim().isNotEmpty,
+                smallSize: 8,
+                child: const Icon(Icons.celebration_outlined),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: _event.formUrl.trim().isNotEmpty,
+                smallSize: 8,
+                child: const Icon(Icons.celebration_rounded),
+              ),
+              label: 'Event',
             ),
           ],
         ),
@@ -627,8 +841,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       children: [
         _buildSummaryGrid(r, palette, scheme),
         const SizedBox(height: 14),
-
-        // Main Controls Card
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -658,7 +870,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   },
                 ),
                 const SizedBox(height: 18),
-
                 if (_cfg.mode == ScaleMode.balls) ...[
                   _buildNumericRow(
                     label: 'Number of Dough Balls',
@@ -767,9 +978,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                     ),
                   ),
                 ],
-
                 const Divider(height: 28),
-
                 _buildNumericRow(
                   label: _cfg.mode == ScaleMode.balls
                       ? 'Weight per Dough Ball (g)'
@@ -826,8 +1035,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           ),
         ),
         const SizedBox(height: 14),
-
-        // Fine-tune baker's percentages
         Card(
           child: Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -915,7 +1122,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           ),
         ),
         const SizedBox(height: 14),
-
         _buildCompositionCard(r, palette),
         const SizedBox(height: 14),
         _buildPerBallCard(r, palette),
@@ -992,12 +1198,14 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         Row(
           children: [
             Expanded(
-              child: _metricTile('Flour', fmtGrams(r.totalFlour, highPrecision: hp),
-                  '100%', palette.mainFlour, palette),
+              child: _metricTile('Flour',
+                  fmtGrams(r.totalFlour, highPrecision: hp), '100%',
+                  palette.mainFlour, palette),
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: _metricTile('Water', fmtGrams(r.totalWater, highPrecision: hp),
+              child: _metricTile('Water',
+                  fmtGrams(r.totalWater, highPrecision: hp),
                   fmtPct(_cfg.hydration), palette.mainWater, palette),
             ),
           ],
@@ -1048,10 +1256,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    label,
-                    style: TextStyle(fontSize: 12, color: palette.mutedText),
-                  ),
+                  Text(label,
+                      style: TextStyle(fontSize: 12, color: palette.mutedText)),
                   Text(
                     value,
                     style: const TextStyle(
@@ -1332,7 +1538,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
       children: [
-        // Google Keep grocery list CTA
         FilledButton.icon(
           onPressed: () => _saveToGoogleKeep(r),
           style: FilledButton.styleFrom(
@@ -1348,7 +1553,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           ),
         ),
         const SizedBox(height: 10),
-
         if (_checkedItems.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -1367,8 +1571,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
               ],
             ),
           ),
-
-        // Day 1 Poolish Card
         _buildStageCard(
           accent: palette.poolishHeader,
           eyebrow: 'DAY 1 • PREFERMENT',
@@ -1402,8 +1604,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           palette: palette,
         ),
         const SizedBox(height: 14),
-
-        // Day 2 Main Dough Card
         _buildStageCard(
           accent: palette.mainHeader,
           eyebrow: 'DAY 2 • FINAL MIX',
@@ -1441,7 +1641,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           footerRight: '${_cfg.coldBulkDays}-day cold bulk',
           palette: palette,
         ),
-
         if (showBatchSplitter) ...[
           const SizedBox(height: 14),
           Card(
@@ -1506,17 +1705,29 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      _batchCell('Poolish',
-                          fmtGrams(r.poolishTotal / activeBatches, highPrecision: hp), palette),
+                      _batchCell(
+                          'Poolish',
+                          fmtGrams(r.poolishTotal / activeBatches,
+                              highPrecision: hp),
+                          palette),
                       const SizedBox(width: 6),
-                      _batchCell('Water',
-                          fmtGrams(r.remWater / activeBatches, highPrecision: hp), palette),
+                      _batchCell(
+                          'Water',
+                          fmtGrams(r.remWater / activeBatches,
+                              highPrecision: hp),
+                          palette),
                       const SizedBox(width: 6),
-                      _batchCell('Flour',
-                          fmtGrams(r.remFlour / activeBatches, highPrecision: hp), palette),
+                      _batchCell(
+                          'Flour',
+                          fmtGrams(r.remFlour / activeBatches,
+                              highPrecision: hp),
+                          palette),
                       const SizedBox(width: 6),
-                      _batchCell('Salt',
-                          fmtSmallGrams(r.salt / activeBatches, highPrecision: hp), palette),
+                      _batchCell(
+                          'Salt',
+                          fmtSmallGrams(r.salt / activeBatches,
+                              highPrecision: hp),
+                          palette),
                     ],
                   ),
                 ],
@@ -1524,10 +1735,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             ),
           ),
         ],
-
         const SizedBox(height: 14),
-
-        // Sauce Card
         _buildStageCard(
           accent: palette.sauceHeader,
           eyebrow: 'SAUCE • STICK BLENDER',
@@ -1561,15 +1769,10 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           palette: palette,
         ),
         const SizedBox(height: 14),
-
-        // Cheese Card
         _buildCheeseCard(r, palette),
         const SizedBox(height: 14),
-
-        // Custom Toppings Card
         _buildToppingsCard(palette, scheme),
         const SizedBox(height: 14),
-
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -1845,7 +2048,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
               child: Text(
-                'No toppings yet. Add your favorites above — uncrossed items are included in your Google Keep grocery list.',
+                'No toppings yet. Add your favorites above — uncrossed items are included in your Google Keep grocery list and Event Google Form.',
                 style: TextStyle(fontSize: 12.5, color: palette.mutedText),
               ),
             )
@@ -1897,7 +2100,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             child: Text(
-              'Saved automatically on device • Uncrossed items export to Keep',
+              'Saved automatically • Syncs with Google Keep & Event form',
               style: TextStyle(fontSize: 11.5, color: palette.mutedText),
             ),
           ),
@@ -2099,13 +2302,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     final bulkHours = _cfg.coldBulkDays * 24;
     final reminders = buildCalendarReminders(_cfg, r);
 
-    String fmtWhen(DateTime dt) {
-      final loc = MaterialLocalizations.of(context);
-      final dateStr = loc.formatMediumDate(dt);
-      final timeStr = loc.formatTimeOfDay(TimeOfDay.fromDateTime(dt));
-      return '$dateStr • $timeStr';
-    }
-
     final ballCountLabel = _cfg.mode == ScaleMode.balls
         ? '${r.exactBalls.round()} equal portion${r.exactBalls.round() == 1 ? '' : 's'}'
         : '${r.exactBalls.floor()} full portion${r.exactBalls.floor() == 1 ? '' : 's'}'
@@ -2117,7 +2313,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         color: palette.poolishHeader,
         title: 'Day 1 — Poolish Preparation (24h Cold)',
         when: bake != null
-            ? fmtWhen(bake.subtract(Duration(hours: 3 + bulkHours + 1 + 25)))
+            ? _fmtDateTime(
+                bake.subtract(Duration(hours: 3 + bulkHours + 1 + 25)))
             : 'Day 1 • 1h room temp + 24h fridge',
         lines: [
           'Mix ${fmtGrams(r.poolishFlour, highPrecision: hp)} flour, ${fmtGrams(r.poolishWater, highPrecision: hp)} water, and ${fmtSmallGrams(r.yeast, highPrecision: hp)} yeast until smooth.',
@@ -2130,7 +2327,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         color: palette.mainFlour,
         title: 'Day 2 — Mixing & Kneading',
         when: bake != null
-            ? fmtWhen(bake.subtract(Duration(hours: 3 + bulkHours + 1)))
+            ? _fmtDateTime(bake.subtract(Duration(hours: 3 + bulkHours + 1)))
             : 'Day 2 • ~45 min active',
         lines: [
           'Dissolve ${fmtGrams(r.poolishTotal, highPrecision: hp)} active poolish into ${fmtGrams(r.remWater, highPrecision: hp)} water. Add ${fmtGrams(r.remFlour, highPrecision: hp)} flour.',
@@ -2145,7 +2342,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         title:
             'Days 2–${2 + _cfg.coldBulkDays} — Cold Bulk Ferment (${_cfg.coldBulkDays} Days)',
         when: bake != null
-            ? '${fmtWhen(bake.subtract(Duration(hours: 3 + bulkHours)))} → ${fmtWhen(bake.subtract(const Duration(hours: 3)))}'
+            ? '${_fmtDateTime(bake.subtract(Duration(hours: 3 + bulkHours)))} → ${_fmtDateTime(bake.subtract(const Duration(hours: 3)))}'
             : '${_cfg.coldBulkDays} days in the fridge',
         lines: [
           'Place dough in an oiled, airtight container in the fridge for ${_cfg.coldBulkDays} days.',
@@ -2158,7 +2355,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         color: palette.salt,
         title: 'Day ${2 + _cfg.coldBulkDays} — Portion, Ball & Sauce',
         when: bake != null
-            ? fmtWhen(bake.subtract(const Duration(hours: 3)))
+            ? _fmtDateTime(bake.subtract(const Duration(hours: 3)))
             : '2–4 hours before baking',
         lines: [
           'Divide cold bulk dough into $ballCountLabel (~${fmtGrams(r.ballWeight)} each) and shape into tight balls.',
@@ -2171,7 +2368,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         color: scheme.primary,
         title: 'Final Proof & Bake',
         when: bake != null
-            ? 'Bake ${fmtWhen(bake)}'
+            ? 'Bake ${_fmtDateTime(bake)}'
             : 'Proof 2–4h at room temp, then bake',
         lines: [
           'Proof 2–4 hours at room temperature until relaxed and puffy.',
@@ -2196,7 +2393,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Pick when you want to eat pizza to calculate backward and add timed reminders to Google Calendar.',
+                  'Synced with your Event date. Pick when to eat pizza to schedule reminders in Google Calendar.',
                   style: TextStyle(fontSize: 12, color: palette.mutedText),
                 ),
                 const SizedBox(height: 12),
@@ -2223,7 +2420,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                         icon: const Icon(Icons.event_rounded, size: 18),
                         label: Text(
                           bake != null
-                              ? fmtWhen(bake)
+                              ? _fmtDateTime(bake)
                               : 'Set target bake date & time',
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -2233,9 +2430,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                       const SizedBox(width: 6),
                       IconButton(
                         tooltip: 'Clear bake date',
-                        onPressed: () => setState(() {
-                          _cfg = _cfg.copyWith(clearTargetBakeTime: true);
-                        }),
+                        onPressed: _clearBakeDateTime,
                         icon: const Icon(Icons.close_rounded),
                       ),
                     ],
@@ -2263,8 +2458,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             child: Column(
               children: [
                 for (int i = 0; i < steps.length; i++)
-                  _buildTimelineRow(
-                      steps[i], i == steps.length - 1, palette),
+                  _buildTimelineRow(steps[i], i == steps.length - 1, palette),
               ],
             ),
           ),
@@ -2373,6 +2567,400 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                     ),
                 ],
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // TAB 4: EVENT & GOOGLE FORM
+  // ---------------------------------------------------------------------------
+  Widget _buildEventTab(
+      DoughResult r, DoughPalette palette, ColorScheme scheme) {
+    final bake = _cfg.targetBakeTime;
+    final dateLabel = bake != null ? _fmtDateTime(bake) : '';
+    final toppingChoices = resolveFormToppings(_toppings);
+    final hasLink = _event.formUrl.trim().isNotEmpty;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: [
+        // Event details card
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(height: 4, color: palette.eventHeader),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'HOST A PIZZA NIGHT',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: palette.mutedText,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Event Details',
+                      style:
+                          TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _eventTitleCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Event title',
+                        hintText: 'Pizza Night',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onChanged: (v) =>
+                          _updateEvent(_event.copyWith(title: v)),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _pickBakeDateTime,
+                            icon: const Icon(Icons.event_rounded, size: 18),
+                            label: Text(
+                              bake != null
+                                  ? dateLabel
+                                  : 'Pick pizza night date & time',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        if (bake != null) ...[
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Clear event date',
+                            onPressed: _clearBakeDateTime,
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _eventLocationCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Location (optional)',
+                        hintText: 'Our place / Rooftop / Address',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onChanged: (v) =>
+                          _updateEvent(_event.copyWith(location: v)),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _eventNoteCtrl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: 'Note for friends (optional)',
+                        hintText: 'BYOB, starts at 7pm, hungry vibes!',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onChanged: (v) => _updateEvent(_event.copyWith(note: v)),
+                    ),
+                    const Divider(height: 24),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Confirmed guests',
+                                style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w700),
+                              ),
+                              Text(
+                                'Sync dough balls once RSVPs roll in',
+                                style: TextStyle(
+                                    fontSize: 11.5, color: palette.mutedText),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton.outlined(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            _updateEvent(_event.copyWith(
+                              expectedGuests:
+                                  math.max(1, _event.expectedGuests - 1),
+                            ));
+                          },
+                          icon: const Icon(Icons.remove_rounded, size: 16),
+                        ),
+                        SizedBox(
+                          width: 30,
+                          child: Text(
+                            '${_event.expectedGuests}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        IconButton.outlined(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            _updateEvent(_event.copyWith(
+                              expectedGuests:
+                                  math.min(100, _event.expectedGuests + 1),
+                            ));
+                          },
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          setState(() {
+                            _cfg = _cfg.copyWith(
+                              mode: ScaleMode.balls,
+                              balls: _event.expectedGuests,
+                              clearManualBatches: true,
+                            );
+                          });
+                          _ballsCtrl.text = '${_event.expectedGuests}';
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Dough calculator set to ${_event.expectedGuests} ball${_event.expectedGuests == 1 ? '' : 's'}',
+                              ),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.sync_rounded, size: 16),
+                        label: Text(
+                            'Set dough to ${_event.expectedGuests} balls'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Google Form generator card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Create RSVP Google Form',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Generates a Google Form with your date and toppings list from Prep:',
+                  style: TextStyle(fontSize: 12.5, color: palette.mutedText),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: palette.subtleBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const _FormPreviewRow(
+                          icon: Icons.person_outline_rounded,
+                          text: 'Your name (short answer, required)'),
+                      const _FormPreviewRow(
+                          icon: Icons.how_to_reg_outlined,
+                          text: 'Are you coming? (Yes / No, required)'),
+                      const _FormPreviewRow(
+                          icon: Icons.groups_outlined,
+                          text: 'How many are you? (dropdown 1–10)'),
+                      _FormPreviewRow(
+                        icon: Icons.local_pizza_outlined,
+                        text:
+                            'Toppings (${toppingChoices.join(', ')} + Other)',
+                      ),
+                      const _FormPreviewRow(
+                          icon: Icons.comment_outlined,
+                          text: 'Comments / allergies / requests (free text)',
+                          last: true),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: () => _createFormWithAppsScript(dateLabel),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                  label: const Text(
+                    'Generate Google Form Script',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => _openFormsNew(dateLabel),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                  label: const Text('Or Copy Outline & Open forms.new'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Save & Share Form link card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Share Invite Link',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Paste your published Google Form URL here to save and share it with friends.',
+                  style: TextStyle(fontSize: 12.5, color: palette.mutedText),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _formUrlCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: 'Google Form link',
+                    hintText: 'https://docs.google.com/forms/d/e/.../viewform',
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    suffixIcon: hasLink
+                        ? IconButton(
+                            tooltip: 'Clear link',
+                            onPressed: () {
+                              _formUrlCtrl.clear();
+                              _updateEvent(_event.copyWith(formUrl: ''));
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          )
+                        : null,
+                  ),
+                  onChanged: (v) => _updateEvent(_event.copyWith(formUrl: v)),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: hasLink ? () => _shareInvite(dateLabel) : null,
+                  icon: const Icon(Icons.share_rounded, size: 18),
+                  label: const Text(
+                    'Share Invite with Friends',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                if (hasLink) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: _event.formUrl.trim()),
+                            );
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Form link copied'),
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.link_rounded, size: 18),
+                          label: const Text('Copy Link'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _openUrl(_event.formUrl.trim()),
+                          icon:
+                              const Icon(Icons.open_in_browser_rounded, size: 18),
+                          label: const Text('Open Form'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FormPreviewRow extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final bool last;
+
+  const _FormPreviewRow({
+    required this.icon,
+    required this.text,
+    this.last = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: last ? 0 : 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(fontSize: 12.5, height: 1.3),
             ),
           ),
         ],
