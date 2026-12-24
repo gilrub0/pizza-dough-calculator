@@ -191,8 +191,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   late final TextEditingController _eventNoteCtrl;
   late final TextEditingController _formUrlCtrl;
   late final TextEditingController _existingFormCtrl;
-  late final TextEditingController _serverClientIdCtrl;
-  late final TextEditingController _oauthTokenCtrl;
 
   final Set<String> _checkedItems = {};
   List<ToppingItem> _toppings = List<ToppingItem>.from(_defaultToppings);
@@ -204,7 +202,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   String? _googleInitClientId;
   bool _signingIn = false;
   String? _authError;
-  bool _obscureToken = true;
   bool _creatingForm = false;
   String? _formError;
   String? _formSuccess;
@@ -227,9 +224,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     _eventNoteCtrl = TextEditingController(text: _event.note);
     _formUrlCtrl = TextEditingController(text: _event.formUrl);
     _existingFormCtrl = TextEditingController();
-    _serverClientIdCtrl =
-        TextEditingController(text: compileTimeServerClientId);
-    _oauthTokenCtrl = TextEditingController();
     _loadToppings();
     _loadEvent();
     if (compileTimeServerClientId.isNotEmpty) {
@@ -252,8 +246,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     _eventNoteCtrl.dispose();
     _formUrlCtrl.dispose();
     _existingFormCtrl.dispose();
-    _serverClientIdCtrl.dispose();
-    _oauthTokenCtrl.dispose();
     super.dispose();
   }
 
@@ -306,7 +298,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       _eventNoteCtrl.text = loaded.note;
       _formUrlCtrl.text = loaded.formUrl;
       if (effectiveClientId.isNotEmpty) {
-        _serverClientIdCtrl.text = effectiveClientId;
         unawaited(_ensureGoogleInitialized(
           effectiveClientId,
           attemptSilent: true,
@@ -605,36 +596,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     return 'Google Sign-In error: $err';
   }
 
-  Future<void> _saveServerClientId() async {
-    final id = _serverClientIdCtrl.text.trim();
-    HapticFeedback.selectionClick();
-    _updateEvent(_event.copyWith(serverClientId: id));
-    setState(() {
-      _authError = null;
-    });
-    if (id.isEmpty) return;
-    await _ensureGoogleInitialized(id, attemptSilent: true);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Web OAuth Client ID saved'),
-        duration: Duration(seconds: 2),
-      ),
-    );
-  }
-
   Future<void> _signInWithGoogle() async {
-    final clientId = _serverClientIdCtrl.text.trim().isNotEmpty
-        ? _serverClientIdCtrl.text.trim()
-        : _event.serverClientId.trim();
-    if (clientId.isEmpty) {
-      setState(() {
-        _authError =
-            'Paste your Web OAuth Client ID in the Google Cloud Setup section below first.';
-      });
-      return;
-    }
-
+    const clientId = compileTimeServerClientId;
     HapticFeedback.lightImpact();
     setState(() {
       _signingIn = true;
@@ -653,9 +616,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         _signingIn = false;
         _authError = null;
       });
-      if (_event.serverClientId.trim() != clientId) {
-        _updateEvent(_event.copyWith(serverClientId: clientId));
-      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -684,51 +644,26 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     String? clearStaleToken,
   }) async {
     final acct = _googleAccount;
-    if (acct != null) {
-      if (clearStaleToken != null && clearStaleToken.isNotEmpty) {
-        try {
-          await acct.authorizationClient.clearAuthorizationToken(
-            accessToken: clearStaleToken,
-          );
-        } catch (_) {
-          // Non-fatal
-        }
-      }
-      var auth =
-          await acct.authorizationClient.authorizationForScopes(googleFormsScopes);
-      if (auth == null && interactive) {
-        auth = await acct.authorizationClient.authorizeScopes(googleFormsScopes);
-      }
-      if (auth != null && auth.accessToken.isNotEmpty) {
-        return auth.accessToken;
+    if (acct == null) return null;
+
+    if (clearStaleToken != null && clearStaleToken.isNotEmpty) {
+      try {
+        await acct.authorizationClient.clearAuthorizationToken(
+          accessToken: clearStaleToken,
+        );
+      } catch (_) {
+        // Non-fatal
       }
     }
-
-    final manual = _oauthTokenCtrl.text.trim();
-    if (manual.isNotEmpty) return manual;
+    var auth =
+        await acct.authorizationClient.authorizationForScopes(googleFormsScopes);
+    if (auth == null && interactive) {
+      auth = await acct.authorizationClient.authorizeScopes(googleFormsScopes);
+    }
+    if (auth != null && auth.accessToken.isNotEmpty) {
+      return auth.accessToken;
+    }
     return null;
-  }
-
-  Future<void> _pasteTokenFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final pasted = (data?.text ?? '').trim();
-    if (pasted.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Clipboard is empty'),
-          duration: Duration(seconds: 2),
-        ),
-      );
-      return;
-    }
-    HapticFeedback.selectionClick();
-    setState(() {
-      _oauthTokenCtrl.text = pasted;
-      _formError = null;
-      _formSuccess = null;
-      _resultsError = null;
-    });
   }
 
   Future<void> _createGoogleFormViaApi(String dateLabel) async {
@@ -745,7 +680,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       var token = await _getActiveAccessToken(interactive: true);
       if (token == null || token.isEmpty) {
         throw const GoogleFormsApiException(
-          'Sign in with Google (or paste a temporary OAuth token) first.',
+          'Sign in with Google first.',
         );
       }
 
@@ -861,8 +796,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     }
   }
 
-  bool get _hasAuthSession =>
-      _googleAccount != null || _oauthTokenCtrl.text.trim().isNotEmpty;
+  bool get _hasAuthSession => _googleAccount != null;
 
   Future<void> _refreshFormResults() async {
     if (_loadingResults) return;
@@ -889,7 +823,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       var token = await _getActiveAccessToken(interactive: true);
       if (token == null || token.isEmpty) {
         throw const GoogleFormsApiException(
-          'Sign in with Google (or paste a temporary OAuth token) first.',
+          'Sign in with Google first.',
         );
       }
 
@@ -3165,7 +3099,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                         },
                         icon: const Icon(Icons.sync_rounded, size: 16),
                         label: Text(
-                            'Set dough to ${_event.expectedGuests} balls'),
+                            'Set dough to ${_event.expectedGuests} ball${_event.expectedGuests == 1 ? '' : 's'}'),
                       ),
                     ),
                   ],
@@ -3196,9 +3130,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
   Widget _buildGoogleAccountCard(DoughPalette palette, ColorScheme scheme) {
     final signedIn = _googleAccount != null;
-    final hasClientId = _serverClientIdCtrl.text.trim().isNotEmpty ||
-        _event.serverClientId.trim().isNotEmpty;
-    final hasManualToken = _oauthTokenCtrl.text.trim().isNotEmpty;
 
     return Card(
       child: Padding(
@@ -3238,27 +3169,10 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                         color: palette.toppingsHeader,
                       ),
                     ),
-                  )
-                else if (hasManualToken)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: scheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      'Temp token',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: scheme.onPrimaryContainer,
-                      ),
-                    ),
                   ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             if (signedIn) ...[
               Container(
                 padding: const EdgeInsets.all(12),
@@ -3313,12 +3227,12 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Tokens refresh automatically — no need to paste anything again.',
+                'Signed in — tokens refresh automatically.',
                 style: TextStyle(fontSize: 11.5, color: palette.mutedText),
               ),
             ] else ...[
               Text(
-                'Sign in once with Google to create RSVP forms and track live responses automatically.',
+                'Sign in with Google to create RSVP forms and track live responses.',
                 style: TextStyle(fontSize: 12.5, color: palette.mutedText),
               ),
               const SizedBox(height: 12),
@@ -3360,294 +3274,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 ),
               ),
             ],
-            const SizedBox(height: 8),
-            Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(bottom: 6),
-                initiallyExpanded: !signedIn && !hasClientId && !hasManualToken,
-                leading: Icon(Icons.settings_outlined,
-                    size: 18, color: palette.mutedText),
-                title: const Text(
-                  'Google Cloud Setup (one-time)',
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  hasClientId
-                      ? 'Web OAuth Client ID configured'
-                      : 'Required once for native Google Sign-In',
-                  style: TextStyle(fontSize: 11.5, color: palette.mutedText),
-                ),
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: palette.subtleBg,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: palette.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Using someone else\'s APK? Ask the owner to add your Gmail as a Test User — you do NOT need your own Google Cloud project.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'If setting up your own Google Cloud project (once):',
-                          style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          '1. Enable Google Forms API in your project.\n'
-                          '2. On the OAuth Consent Screen, pick External → Testing, add your Gmail under Test Users, and add both scopes below.',
-                          style: TextStyle(fontSize: 12, height: 1.35),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            ActionChip(
-                              avatar: const Icon(Icons.open_in_new_rounded,
-                                  size: 14),
-                              label: const Text('Forms API',
-                                  style: TextStyle(fontSize: 11.5)),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _openUrl(googleFormsConsoleUrl),
-                            ),
-                            ActionChip(
-                              avatar: const Icon(Icons.open_in_new_rounded,
-                                  size: 14),
-                              label: const Text('Consent Screen',
-                                  style: TextStyle(fontSize: 11.5)),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () =>
-                                  _openUrl(googleConsentConsoleUrl),
-                            ),
-                            ActionChip(
-                              avatar: const Icon(Icons.open_in_new_rounded,
-                                  size: 14),
-                              label: const Text('Credentials',
-                                  style: TextStyle(fontSize: 11.5)),
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () =>
-                                  _openUrl(googleCredentialsConsoleUrl),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        _copyableValueTile(
-                          label: 'Scope 1 (create/edit forms)',
-                          value: googleFormsBodyScope,
-                          palette: palette,
-                          scheme: scheme,
-                        ),
-                        const SizedBox(height: 6),
-                        _copyableValueTile(
-                          label: 'Scope 2 (read form responses)',
-                          value: googleFormsResponsesScope,
-                          palette: palette,
-                          scheme: scheme,
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          '3. In Credentials, create an Android OAuth Client ID using these exact values:',
-                          style: TextStyle(fontSize: 12, height: 1.35),
-                        ),
-                        const SizedBox(height: 6),
-                        _copyableValueTile(
-                          label: 'Package name',
-                          value: androidPackageName,
-                          palette: palette,
-                          scheme: scheme,
-                        ),
-                        const SizedBox(height: 6),
-                        _copyableValueTile(
-                          label: 'SHA-1 certificate fingerprint',
-                          value: debugKeystoreSha1,
-                          palette: palette,
-                          scheme: scheme,
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          '4. Also create a Web application OAuth Client ID in the same project, copy its Client ID, and save it below:',
-                          style: TextStyle(fontSize: 12, height: 1.35),
-                        ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _serverClientIdCtrl,
-                          enableSuggestions: false,
-                          autocorrect: false,
-                          decoration: InputDecoration(
-                            labelText: 'Web OAuth Client ID',
-                            hintText: '123456-abc.apps.googleusercontent.com',
-                            isDense: true,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: FilledButton.tonalIcon(
-                            onPressed: _saveServerClientId,
-                            icon: const Icon(Icons.save_outlined, size: 17),
-                            label: const Text('Save Client ID'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(bottom: 4),
-                leading: Icon(Icons.key_outlined,
-                    size: 18, color: palette.mutedText),
-                title: const Text(
-                  'Or use a temporary OAuth token',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  'Optional fallback via OAuth Playground (1h expiry)',
-                  style: TextStyle(fontSize: 11.5, color: palette.mutedText),
-                ),
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: ActionChip(
-                      avatar: const Icon(Icons.open_in_new_rounded, size: 14),
-                      label: const Text('Open OAuth Playground',
-                          style: TextStyle(fontSize: 11.5)),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _openUrl(oauthPlaygroundUrl),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _oauthTokenCtrl,
-                    obscureText: _obscureToken,
-                    enableSuggestions: false,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: 'Temporary Access Token',
-                      hintText: 'ya29.a0...',
-                      helperText: 'In memory only — never written to disk',
-                      isDense: true,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip:
-                                _obscureToken ? 'Show token' : 'Hide token',
-                            onPressed: () =>
-                                setState(() => _obscureToken = !_obscureToken),
-                            icon: Icon(
-                              _obscureToken
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              size: 18,
-                            ),
-                          ),
-                          if (_oauthTokenCtrl.text.isNotEmpty)
-                            IconButton(
-                              tooltip: 'Clear token',
-                              onPressed: () => setState(() {
-                                _oauthTokenCtrl.clear();
-                                _formError = null;
-                                _formSuccess = null;
-                              }),
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                            ),
-                        ],
-                      ),
-                    ),
-                    onChanged: (_) => setState(() {
-                      _formError = null;
-                      _formSuccess = null;
-                    }),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: _pasteTokenFromClipboard,
-                      icon: const Icon(Icons.content_paste_rounded, size: 16),
-                      label: const Text('Paste token'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _copyableValueTile({
-    required String label,
-    required String value,
-    required DoughPalette palette,
-    required ColorScheme scheme,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: () async {
-        await Clipboard.setData(ClipboardData(text: value));
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$label copied'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: Theme.of(context).cardTheme.color,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: palette.border),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(fontSize: 10.5, color: palette.mutedText),
-                  ),
-                  Text(
-                    value,
-                    style: const TextStyle(
-                      fontSize: 11.2,
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 6),
-            Icon(Icons.copy_rounded, size: 15, color: scheme.primary),
           ],
         ),
       ),
@@ -3792,7 +3418,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'Sign in with Google above (or paste a temp token) to enable form creation.',
+                      'Sign in with Google above to enable form creation.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 11.5, color: palette.mutedText),
                     ),
@@ -4091,7 +3717,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                       onPressed: () => _syncDoughBallsTo(res.totalHeadcount),
                       icon: const Icon(Icons.sync_rounded, size: 18),
                       label: Text(
-                        'Sync ${res.totalHeadcount} guests → dough balls',
+                        'Sync ${res.totalHeadcount} guest${res.totalHeadcount == 1 ? '' : 's'} → dough balls',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),

@@ -327,12 +327,8 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Sign in with Google'), findsOneWidget);
-    expect(find.text('Google Cloud Setup (one-time)'), findsOneWidget);
-    await tester.tap(find.text('Google Cloud Setup (one-time)'));
-    await tester.pumpAndSettle();
-    expect(find.text(debugKeystoreSha1), findsOneWidget);
-    await tester.tap(find.text('Google Cloud Setup (one-time)'));
-    await tester.pumpAndSettle();
+    expect(find.text('Google Cloud Setup (one-time)'), findsNothing);
+    expect(find.text('Or use a temporary OAuth token'), findsNothing);
 
     await tester.scrollUntilVisible(
       find.text('Link an Existing Form to Track Results'),
