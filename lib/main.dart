@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -61,7 +62,7 @@ class PizzaDoughApp extends StatelessWidget {
     }
 
     return MaterialApp(
-      title: 'Poolish Pizza Dough',
+      title: 'pizzzza',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,
       theme: buildTheme(lightScheme),
@@ -80,6 +81,9 @@ class DoughPalette {
   final Color yeast;
   final Color poolishHeader;
   final Color mainHeader;
+  final Color sauceHeader;
+  final Color cheeseHeader;
+  final Color toppingsHeader;
   final Color border;
   final Color subtleBg;
   final Color mutedText;
@@ -93,6 +97,9 @@ class DoughPalette {
     required this.yeast,
     required this.poolishHeader,
     required this.mainHeader,
+    required this.sauceHeader,
+    required this.cheeseHeader,
+    required this.toppingsHeader,
     required this.border,
     required this.subtleBg,
     required this.mutedText,
@@ -110,6 +117,9 @@ class DoughPalette {
         yeast: Color(0xFFE07A5F),
         poolishHeader: Color(0xFF6B8E60),
         mainHeader: Color(0xFFC86442),
+        sauceHeader: Color(0xFFD14B3A),
+        cheeseHeader: Color(0xFFE0B44C),
+        toppingsHeader: Color(0xFF5D9C76),
         border: Color(0xFF3A312C),
         subtleBg: Color(0xFF1A1513),
         mutedText: Color(0xFFB5A89F),
@@ -124,6 +134,9 @@ class DoughPalette {
       yeast: Color(0xFFB94A2C),
       poolishHeader: Color(0xFF566B4F),
       mainHeader: Color(0xFFB94A2C),
+      sauceHeader: Color(0xFFB8332A),
+      cheeseHeader: Color(0xFFC6921E),
+      toppingsHeader: Color(0xFF3E7A56),
       border: Color(0xFFE5DCD1),
       subtleBg: Color(0xFFF5EFE6),
       mutedText: Color(0xFF6B5F57),
@@ -139,22 +152,44 @@ class CalculatorHomePage extends StatefulWidget {
 }
 
 class _CalculatorHomePageState extends State<CalculatorHomePage> {
+  static const _native = MethodChannel('com.poolish.pizza_dough_calculator/native');
+
+  static const _defaultToppings = <ToppingItem>[
+    ToppingItem(id: 'starter_basil', name: 'Fresh basil'),
+    ToppingItem(id: 'starter_oil', name: 'Extra virgin olive oil'),
+  ];
+
+  static const _toppingSuggestions = <String>[
+    'Fresh basil',
+    'Pepperoni',
+    'Mushrooms',
+    'Red onion',
+    'Olives',
+    'Jalapeños',
+    'Chili flakes',
+    'Oregano',
+  ];
+
   DoughConfig _cfg = const DoughConfig();
   int _tabIndex = 0;
 
   late final TextEditingController _ballsCtrl;
   late final TextEditingController _flourCtrl;
   late final TextEditingController _weightCtrl;
+  late final TextEditingController _toppingInputCtrl;
 
   final Set<String> _checkedItems = {};
+  List<ToppingItem> _toppings = List<ToppingItem>.from(_defaultToppings);
   bool _fineTuneExpanded = false;
 
   @override
   void initState() {
     super.initState();
-    _ballsCtrl = TextEditingController(text: '16');
+    _ballsCtrl = TextEditingController(text: '4');
     _flourCtrl = TextEditingController(text: '2720');
-    _weightCtrl = TextEditingController(text: '294.7');
+    _weightCtrl = TextEditingController(text: '280');
+    _toppingInputCtrl = TextEditingController();
+    _loadToppings();
   }
 
   @override
@@ -162,7 +197,71 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     _ballsCtrl.dispose();
     _flourCtrl.dispose();
     _weightCtrl.dispose();
+    _toppingInputCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadToppings() async {
+    try {
+      final raw = await _native.invokeMethod<String>('loadToppings');
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final loaded = decoded
+          .whereType<Map<String, dynamic>>()
+          .map(ToppingItem.fromJson)
+          .where((t) => t.name.trim().isNotEmpty)
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _toppings = loaded;
+      });
+    } catch (_) {
+      // Ignore in widget tests / non-Android hosts
+    }
+  }
+
+  Future<void> _saveToppings() async {
+    try {
+      final jsonStr = jsonEncode(_toppings.map((t) => t.toJson()).toList());
+      await _native.invokeMethod<bool>('saveToppings', {'json': jsonStr});
+    } catch (_) {
+      // Ignore in widget tests / non-Android hosts
+    }
+  }
+
+  void _addTopping(String rawName) {
+    final name = rawName.trim();
+    if (name.isEmpty) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _toppings = [
+        ..._toppings,
+        ToppingItem(
+          id: 't_${DateTime.now().microsecondsSinceEpoch}',
+          name: name,
+        ),
+      ];
+    });
+    _toppingInputCtrl.clear();
+    _saveToppings();
+  }
+
+  void _toggleTopping(String id) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _toppings = _toppings
+          .map((t) => t.id == id ? t.copyWith(checked: !t.checked) : t)
+          .toList();
+    });
+    _saveToppings();
+  }
+
+  void _removeTopping(String id) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _toppings = _toppings.where((t) => t.id != id).toList();
+    });
+    _saveToppings();
   }
 
   void _setBalls(int value, {bool syncText = true}) {
@@ -204,12 +303,12 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       _cfg = const DoughConfig();
       _checkedItems.clear();
     });
-    _ballsCtrl.text = '16';
+    _ballsCtrl.text = '4';
     _flourCtrl.text = '2720';
-    _weightCtrl.text = '294.7';
+    _weightCtrl.text = '280';
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Reset to original 16-ball recipe'),
+        content: Text('Reset to default (4 × 280g, 25% poolish)'),
         duration: Duration(seconds: 2),
       ),
     );
@@ -217,15 +316,127 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
   Future<void> _copyRecipe(DoughResult result) async {
     HapticFeedback.lightImpact();
-    final text = buildRecipeShareText(_cfg, result);
+    final text = buildRecipeShareText(_cfg, result, toppings: _toppings);
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Recipe copied to clipboard'),
+        content: Text('Full recipe copied to clipboard'),
         duration: Duration(seconds: 2),
       ),
     );
+  }
+
+  Future<void> _saveToGoogleKeep(DoughResult result) async {
+    HapticFeedback.lightImpact();
+    final ballsText = _cfg.mode == ScaleMode.balls
+        ? '${result.exactBalls.round()} balls'
+        : '~${fmtNumber(result.exactBalls, decimals: 1)} balls';
+    final title = 'pizzzza — Grocery List ($ballsText)';
+    final text = buildGroceryListText(_cfg, result, toppings: _toppings);
+
+    try {
+      final res = await _native.invokeMethod<String>('saveToGoogleKeep', {
+        'title': title,
+        'text': text,
+      });
+      if (!mounted) return;
+      if (res == 'keep') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Opened in Google Keep — tap ⋮ → Show checkboxes if desired'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      } else if (res == 'share') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Google Keep not found — opened share sheet'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      } else {
+        await Clipboard.setData(ClipboardData(text: '$title\n\n$text'));
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Copied grocery list to clipboard'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: '$title\n\n$text'));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Copied grocery list to clipboard'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _addSingleCalendarEvent(CalendarReminder reminder) async {
+    HapticFeedback.lightImpact();
+    try {
+      final res = await _native.invokeMethod<String>('addCalendarEvent', {
+        'title': reminder.title,
+        'description': reminder.description,
+        'startMillis': reminder.start.millisecondsSinceEpoch,
+        'endMillis': reminder.end.millisecondsSinceEpoch,
+      });
+      if (!mounted) return;
+      final msg = switch (res) {
+        'google_calendar' => 'Opening event in Google Calendar',
+        'calendar' => 'Opening event in Calendar',
+        _ => 'Could not open a calendar app',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open calendar app on this device'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportAllToGoogleCalendar(DoughResult result) async {
+    final reminders = buildCalendarReminders(_cfg, result);
+    if (reminders.isEmpty) return;
+    HapticFeedback.lightImpact();
+
+    final ics = buildIcsFile(reminders);
+    try {
+      final res = await _native.invokeMethod<String>('exportCalendarIcs', {
+        'icsContent': ics,
+      });
+      if (!mounted) return;
+      final msg = switch (res) {
+        'google_calendar' =>
+          'Importing ${reminders.length} timed reminders into Google Calendar',
+        'calendar' =>
+          'Importing ${reminders.length} timed reminders into Calendar',
+        'share' => 'Opened share sheet with pizzzza_schedule.ics',
+        _ => 'Could not export calendar reminders',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not export calendar reminders'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   Future<void> _pickBakeDateTime() async {
@@ -271,6 +482,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         ? '${result.exactBalls.round()} ball${result.exactBalls.round() == 1 ? '' : 's'}'
         : '${fmtNumber(result.exactBalls, decimals: 1)} balls';
 
+    final uncheckedToppings = _toppings.where((t) => !t.checked).length;
+
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
@@ -283,8 +496,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                     size: 20, color: scheme.primary),
                 const SizedBox(width: 8),
                 const Text(
-                  'Poolish Pizza Dough',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  'pizzzza',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                 ),
               ],
             ),
@@ -334,12 +547,17 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             ),
           ),
           IconButton(
-            tooltip: 'Reset to recipe',
+            tooltip: 'Save grocery list to Google Keep',
+            onPressed: () => _saveToGoogleKeep(result),
+            icon: const Icon(Icons.note_add_outlined),
+          ),
+          IconButton(
+            tooltip: 'Reset to default',
             onPressed: _resetAll,
             icon: const Icon(Icons.restart_alt_rounded),
           ),
           IconButton(
-            tooltip: 'Copy recipe',
+            tooltip: 'Copy full recipe',
             onPressed: () => _copyRecipe(result),
             icon: const Icon(Icons.copy_rounded),
           ),
@@ -374,12 +592,12 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             ),
             NavigationDestination(
               icon: Badge(
-                isLabelVisible: _checkedItems.isNotEmpty,
+                isLabelVisible: uncheckedToppings > 0 || _checkedItems.isNotEmpty,
                 label: Text('${_checkedItems.length}'),
                 child: const Icon(Icons.checklist_outlined),
               ),
               selectedIcon: Badge(
-                isLabelVisible: _checkedItems.isNotEmpty,
+                isLabelVisible: uncheckedToppings > 0 || _checkedItems.isNotEmpty,
                 label: Text('${_checkedItems.length}'),
                 child: const Icon(Icons.checklist_rounded),
               ),
@@ -407,7 +625,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        // Yield summary tiles
         _buildSummaryGrid(r, palette, scheme),
         const SizedBox(height: 14),
 
@@ -442,7 +659,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 ),
                 const SizedBox(height: 18),
 
-                // Primary control: Balls or Total Flour
                 if (_cfg.mode == ScaleMode.balls) ...[
                   _buildNumericRow(
                     label: 'Number of Dough Balls',
@@ -471,10 +687,10 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: [2, 4, 6, 8, 12, 16, 24].map((n) {
+                    children: [2, 4, 5, 6, 8, 12, 16, 24].map((n) {
                       final active = _cfg.balls == n;
                       return ChoiceChip(
-                        label: Text(n == 16 ? '16 (Recipe)' : '$n'),
+                        label: Text(n == 4 ? '4 (Default)' : '$n'),
                         selected: active,
                         visualDensity: VisualDensity.compact,
                         onSelected: (_) {
@@ -517,7 +733,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                       (1000, '1 kg'),
                       (1500, '1.5 kg'),
                       (2000, '2 kg'),
-                      (2720, '2,720g (Recipe)'),
+                      (2720, '2,720g'),
                     ].map((entry) {
                       final active = _cfg.totalFlourInput == entry.$1;
                       return ChoiceChip(
@@ -554,7 +770,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
                 const Divider(height: 28),
 
-                // Ball weight control
                 _buildNumericRow(
                   label: _cfg.mode == ScaleMode.balls
                       ? 'Weight per Dough Ball (g)'
@@ -590,8 +805,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   children: [
                     (250.0, '250g'),
                     (270.0, '270g'),
-                    (290.0, '290g'),
-                    (294.7, '295g (Recipe)'),
+                    (280.0, '280g (Default)'),
+                    (295.0, '295g'),
                     (320.0, '320g'),
                   ].map((entry) {
                     final active = (_cfg.ballWeight - entry.$1).abs() < 0.05;
@@ -621,8 +836,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
               onExpansionChanged: (v) => setState(() => _fineTuneExpanded = v),
               tilePadding: const EdgeInsets.symmetric(horizontal: 16),
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              leading: Icon(Icons.tune_rounded,
-                  color: scheme.primary),
+              leading: Icon(Icons.tune_rounded, color: scheme.primary),
               title: const Text(
                 "Baker's Percentages",
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
@@ -639,7 +853,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 _buildPctSlider(
                   label: 'Hydration',
                   valueLabel: fmtPct(_cfg.hydration),
-                  hint: 'Recipe: 70%',
+                  hint: 'Default: 70%',
                   value: _cfg.hydration,
                   min: 55,
                   max: 85,
@@ -652,7 +866,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 _buildPctSlider(
                   label: 'Salt',
                   valueLabel: fmtPct(_cfg.saltPct, decimals: 2),
-                  hint: 'Recipe: 2.5%–3.0%',
+                  hint: 'Default: 2.75%',
                   value: _cfg.saltPct,
                   min: 1.8,
                   max: 3.5,
@@ -665,7 +879,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 _buildPctSlider(
                   label: 'Instant / Dry Yeast',
                   valueLabel: fmtPct(r.yeastPct, decimals: 2),
-                  hint: 'Recipe: 0.59%',
+                  hint: 'Default: 0.59%',
                   value: _cfg.yeastPct,
                   min: 0.1,
                   max: 1.5,
@@ -678,7 +892,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 _buildPctSlider(
                   label: 'Poolish Share (% of flour)',
                   valueLabel: fmtPct(r.poolishPct),
-                  hint: 'Recipe: 23.5% (max ${r.maxPoolishPct.floor()}%)',
+                  hint: 'Default: 25% (max ${r.maxPoolishPct.floor()}%)',
                   value: _cfg.poolishPct.clamp(10.0, r.maxPoolishPct),
                   min: 10,
                   max: r.maxPoolishPct,
@@ -702,11 +916,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         ),
         const SizedBox(height: 14),
 
-        // Composition bar
         _buildCompositionCard(r, palette),
         const SizedBox(height: 14),
-
-        // Per-ball reference
         _buildPerBallCard(r, palette),
       ],
     );
@@ -717,7 +928,6 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     final hp = _cfg.highPrecision;
     return Column(
       children: [
-        // Highlighted Total Dough card
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -767,7 +977,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                     ),
                   ),
                   Text(
-                    '${fmtPct(_cfg.hydration)} hydration',
+                    '${fmtPct(_cfg.hydration)} hyd • ${fmtPct(r.poolishPct)} poolish',
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onPrimaryContainer.withValues(alpha: 0.85),
@@ -1115,17 +1325,38 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         ? r.poolishContainerLiters.toStringAsFixed(0)
         : r.poolishContainerLiters.toStringAsFixed(1);
 
+    final cansSubtitle = (r.muttiCansExact - r.muttiCansToBuy).abs() > 0.01
+        ? '1 can per 5 balls • buy ${r.muttiCansToBuy} ${r.muttiCansToBuy == 1 ? 'can' : 'cans'}'
+        : '1 can per 5 balls';
+
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
       children: [
+        // Google Keep grocery list CTA
+        FilledButton.icon(
+          onPressed: () => _saveToGoogleKeep(r),
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          icon: const Icon(Icons.shopping_cart_outlined, size: 20),
+          label: const Text(
+            'Save Grocery List to Google Keep',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 10),
+
         if (_checkedItems.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.only(bottom: 8),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '${_checkedItems.length} of 7 ingredients checked off',
+                  '${_checkedItems.length} prep item${_checkedItems.length == 1 ? '' : 's'} checked off',
                   style: TextStyle(fontSize: 12, color: palette.mutedText),
                 ),
                 TextButton.icon(
@@ -1295,6 +1526,50 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         ],
 
         const SizedBox(height: 14),
+
+        // Sauce Card
+        _buildStageCard(
+          accent: palette.sauceHeader,
+          eyebrow: 'SAUCE • STICK BLENDER',
+          title: 'Tomato & Garlic Confit Sauce',
+          totalLabel: 'Scaled for',
+          totalValue: _cfg.mode == ScaleMode.balls
+              ? '${r.exactBalls.round()} balls'
+              : '${fmtNumber(r.exactBalls, decimals: 1)} balls',
+          rows: [
+            _CheckIngredient(
+              id: 's_polpa',
+              name: 'Mutti Polpa',
+              subtitle: cansSubtitle,
+              weight: fmtMuttiCans(r.muttiCansExact),
+            ),
+            _CheckIngredient(
+              id: 's_garlic',
+              name: 'Garlic confit cloves',
+              subtitle: '10 cloves per 5 balls (2 per ball)',
+              weight: '${r.garlicCloves} cloves',
+            ),
+            const _CheckIngredient(
+              id: 's_spices',
+              name: 'Spices',
+              subtitle: 'Blend everything together with a stick blender',
+              weight: 'To taste',
+            ),
+          ],
+          footerLeft: 'Blend smooth or slightly textured',
+          footerRight: 'Stick blender',
+          palette: palette,
+        ),
+        const SizedBox(height: 14),
+
+        // Cheese Card
+        _buildCheeseCard(r, palette),
+        const SizedBox(height: 14),
+
+        // Custom Toppings Card
+        _buildToppingsCard(palette, scheme),
+        const SizedBox(height: 14),
+
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -1319,6 +1594,315 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildCheeseCard(DoughResult r, DoughPalette palette) {
+    final checked = _checkedItems.contains('c_cheese');
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(height: 4, color: palette.cheeseHeader),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'CHEESE',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: palette.mutedText,
+                      ),
+                    ),
+                    const Text(
+                      'Mozzarella / Cheese',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${r.totalCheeseG}g',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() {
+                if (checked) {
+                  _checkedItems.remove('c_cheese');
+                } else {
+                  _checkedItems.add('c_cheese');
+                }
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: checked,
+                    onChanged: (v) {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        if (v == true) {
+                          _checkedItems.add('c_cheese');
+                        } else {
+                          _checkedItems.remove('c_cheese');
+                        }
+                      });
+                    },
+                  ),
+                  Expanded(
+                    child: Opacity(
+                      opacity: checked ? 0.5 : 1.0,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Per pizza amount',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              decoration:
+                                  checked ? TextDecoration.lineThrough : null,
+                            ),
+                          ),
+                          Text(
+                            'Adjust g per ball',
+                            style: TextStyle(
+                                fontSize: 12, color: palette.mutedText),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  IconButton.outlined(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _cfg = _cfg.copyWith(
+                          cheesePerBallG:
+                              math.max(20, _cfg.cheesePerBallG - 10),
+                        );
+                      });
+                    },
+                    icon: const Icon(Icons.remove_rounded, size: 16),
+                  ),
+                  SizedBox(
+                    width: 48,
+                    child: Text(
+                      '${_cfg.cheesePerBallG}g',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  IconButton.outlined(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _cfg = _cfg.copyWith(
+                          cheesePerBallG:
+                              math.min(300, _cfg.cheesePerBallG + 10),
+                        );
+                      });
+                    },
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildToppingsCard(DoughPalette palette, ColorScheme scheme) {
+    final remaining = _toppings.where((t) => !t.checked).length;
+    final existingLower =
+        _toppings.map((t) => t.name.trim().toLowerCase()).toSet();
+    final availableSuggestions = _toppingSuggestions
+        .where((s) => !existingLower.contains(s.toLowerCase()))
+        .toList();
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(height: 4, color: palette.toppingsHeader),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'TOPPINGS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: palette.mutedText,
+                      ),
+                    ),
+                    const Text(
+                      'Custom Toppings List',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  '$remaining to get',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: palette.mutedText,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _toppingInputCtrl,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: _addTopping,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Add a topping (e.g. mushrooms)...',
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: () => _addTopping(_toppingInputCtrl.text),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+          ),
+          if (availableSuggestions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: availableSuggestions.map((s) {
+                  return ActionChip(
+                    avatar: const Icon(Icons.add_rounded, size: 14),
+                    label: Text(s, style: const TextStyle(fontSize: 12)),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _addTopping(s),
+                  );
+                }).toList(),
+              ),
+            ),
+          if (_toppings.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+              child: Text(
+                'No toppings yet. Add your favorites above — uncrossed items are included in your Google Keep grocery list.',
+                style: TextStyle(fontSize: 12.5, color: palette.mutedText),
+              ),
+            )
+          else ...[
+            const Divider(height: 1),
+            for (int i = 0; i < _toppings.length; i++) ...[
+              if (i > 0) const Divider(height: 1, indent: 52),
+              InkWell(
+                onTap: () => _toggleTopping(_toppings[i].id),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        value: _toppings[i].checked,
+                        onChanged: (_) => _toggleTopping(_toppings[i].id),
+                      ),
+                      Expanded(
+                        child: Opacity(
+                          opacity: _toppings[i].checked ? 0.5 : 1.0,
+                          child: Text(
+                            _toppings[i].name,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              decoration: _toppings[i].checked
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Remove topping',
+                        onPressed: () => _removeTopping(_toppings[i].id),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: palette.mutedText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            child: Text(
+              'Saved automatically on device • Uncrossed items export to Keep',
+              style: TextStyle(fontSize: 11.5, color: palette.mutedText),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1493,7 +2077,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
               child: Text(
                 item.weight,
                 style: const TextStyle(
-                  fontSize: 16,
+                  fontSize: 15,
                   fontWeight: FontWeight.w800,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
@@ -1513,6 +2097,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     final hp = _cfg.highPrecision;
     final bake = _cfg.targetBakeTime;
     final bulkHours = _cfg.coldBulkDays * 24;
+    final reminders = buildCalendarReminders(_cfg, r);
 
     String fmtWhen(DateTime dt) {
       final loc = MaterialLocalizations.of(context);
@@ -1538,6 +2123,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           'Mix ${fmtGrams(r.poolishFlour, highPrecision: hp)} flour, ${fmtGrams(r.poolishWater, highPrecision: hp)} water, and ${fmtSmallGrams(r.yeast, highPrecision: hp)} yeast until smooth.',
           'Leave 1 hour at room temperature, then refrigerate for 24 hours until bubbly and active.',
         ],
+        reminder: reminders.isNotEmpty ? reminders[0] : null,
       ),
       _TimelineStep(
         num: '2',
@@ -1551,6 +2137,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           'Mix briefly and rest 20–30 minutes (autolyse).',
           'Add ${fmtSmallGrams(r.salt, highPrecision: hp)} salt. Knead or fold until smooth and strong (~${fmtGrams(r.totalDough)} dough).',
         ],
+        reminder: reminders.length > 1 ? reminders[1] : null,
       ),
       _TimelineStep(
         num: '3',
@@ -1564,18 +2151,20 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           'Place dough in an oiled, airtight container in the fridge for ${_cfg.coldBulkDays} days.',
           'Develops complex flavor, crisp airy crust, and easy stretching.',
         ],
+        reminder: reminders.length > 2 ? reminders[2] : null,
       ),
       _TimelineStep(
         num: '4',
         color: palette.salt,
-        title: 'Day ${2 + _cfg.coldBulkDays} — Portion & Ball',
+        title: 'Day ${2 + _cfg.coldBulkDays} — Portion, Ball & Sauce',
         when: bake != null
             ? fmtWhen(bake.subtract(const Duration(hours: 3)))
             : '2–4 hours before baking',
         lines: [
-          'Divide cold bulk dough into $ballCountLabel (~${fmtGrams(r.ballWeight)} each).',
-          'Shape into tight, smooth dough balls and place in proofing trays.',
+          'Divide cold bulk dough into $ballCountLabel (~${fmtGrams(r.ballWeight)} each) and shape into tight balls.',
+          'Blend sauce with stick blender: ${fmtMuttiCans(r.muttiCansExact)} Mutti Polpa + ${r.garlicCloves} garlic confit cloves + spices.',
         ],
+        reminder: reminders.length > 3 ? reminders[3] : null,
       ),
       _TimelineStep(
         num: '5',
@@ -1586,8 +2175,9 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             : 'Proof 2–4h at room temp, then bake',
         lines: [
           'Proof 2–4 hours at room temperature until relaxed and puffy.',
-          "Stretch gently, top, and bake at your oven's maximum temperature.",
+          "Stretch gently, top with sauce, ${r.totalCheeseG}g cheese & toppings, and bake at max oven temperature.",
         ],
+        reminder: reminders.length > 4 ? reminders[4] : null,
       ),
     ];
 
@@ -1606,7 +2196,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Pick when you want to eat pizza to calculate backward to Day 1.',
+                  'Pick when you want to eat pizza to calculate backward and add timed reminders to Google Calendar.',
                   style: TextStyle(fontSize: 12, color: palette.mutedText),
                 ),
                 const SizedBox(height: 12),
@@ -1651,6 +2241,17 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                     ],
                   ],
                 ),
+                if (bake != null) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    onPressed: () => _exportAllToGoogleCalendar(r),
+                    icon: const Icon(Icons.notification_add_outlined, size: 18),
+                    label: const Text(
+                      'Add All 5 Reminders to Google Calendar',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1714,22 +2315,48 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    step.title,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    step.when,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: step.color,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              step.title,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              step.when,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: step.color,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (step.reminder != null)
+                        IconButton(
+                          tooltip: 'Add this reminder to Google Calendar',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              _addSingleCalendarEvent(step.reminder!),
+                          icon: Icon(
+                            Icons.event_available_rounded,
+                            size: 20,
+                            color: step.color,
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   for (final line in step.lines)
@@ -1774,6 +2401,7 @@ class _TimelineStep {
   final String title;
   final String when;
   final List<String> lines;
+  final CalendarReminder? reminder;
 
   const _TimelineStep({
     required this.num,
@@ -1781,5 +2409,6 @@ class _TimelineStep {
     required this.title,
     required this.when,
     required this.lines,
+    this.reminder,
   });
 }
