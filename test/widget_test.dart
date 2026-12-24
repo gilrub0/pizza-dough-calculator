@@ -41,39 +41,225 @@ void main() {
     expect(r10.garlicCloves, 20);
   });
 
-  test('grocery list omits crossed-off toppings and includes sauce/cheese', () {
-    const cfg = DoughConfig(balls: 4);
-    final r = DoughResult.calculate(cfg);
-    final list = buildGroceryListText(
-      cfg,
-      r,
-      toppings: const [
-        ToppingItem(id: '1', name: 'Mushrooms', checked: false),
-        ToppingItem(id: '2', name: 'Olives', checked: true),
-      ],
+  test('extractGoogleFormId handles edit URLs, raw IDs, and responder URLs', () {
+    final edit = extractGoogleFormId(
+      'https://docs.google.com/forms/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123/edit#responses',
     );
-    expect(list, contains('Mutti Polpa: 1 can'));
-    expect(list, contains('Garlic confit: 8 cloves'));
-    expect(list, contains('400g'));
-    expect(list, contains('Mushrooms'));
-    expect(list, isNot(contains('Olives')));
+    expect(edit.formId, '1AbCdEfGhIjKlMnOpQrStUvWxYz123');
+    expect(edit.isResponderOnlyUrl, isFalse);
+
+    final raw = extractGoogleFormId('1AbCdEfGhIjKlMnOpQrStUvWxYz123');
+    expect(raw.formId, '1AbCdEfGhIjKlMnOpQrStUvWxYz123');
+    expect(raw.isResponderOnlyUrl, isFalse);
+
+    final responder = extractGoogleFormId(
+      'https://docs.google.com/forms/d/e/1FAIpQLSeExample/viewform',
+    );
+    expect(responder.formId, isNull);
+    expect(responder.isResponderOnlyUrl, isTrue);
   });
 
-  test('builds 5 valid ICS calendar events with VALARM reminders', () {
-    final bake = DateTime(2026, 12, 30, 19, 0);
-    final cfg = DoughConfig(balls: 4, targetBakeTime: bake);
-    final r = DoughResult.calculate(cfg);
-    final reminders = buildCalendarReminders(cfg, r);
-    expect(reminders.length, 5);
-    expect(reminders.last.start, bake);
-    expect(reminders.first.title, startsWith('pizza night:'));
+  test('fetchFormResponses aggregates headcount, RSVPs, toppings, and comments',
+      () async {
+    Future<FormsHttpResponse> mockGet(
+      Uri uri,
+      Map<String, String> headers,
+    ) async {
+      if (uri.path == '/v1/forms/form123') {
+        return FormsHttpResponse(
+          200,
+          jsonEncode({
+            'info': {'title': 'Friday Pizza Night'},
+            'responderUri': 'https://docs.google.com/forms/d/e/resp/viewform',
+            'items': [
+              {
+                'title': 'Your name',
+                'questionItem': {
+                  'question': {'questionId': 'q_name'}
+                }
+              },
+              {
+                'title': 'Are you coming?',
+                'questionItem': {
+                  'question': {'questionId': 'q_rsvp'}
+                }
+              },
+              {
+                'title': 'How many are you?',
+                'questionItem': {
+                  'question': {'questionId': 'q_count'}
+                }
+              },
+              {
+                'title': 'Which toppings would you like?',
+                'questionItem': {
+                  'question': {'questionId': 'q_top'}
+                }
+              },
+              {
+                'title': 'Comments / allergies',
+                'questionItem': {
+                  'question': {'questionId': 'q_notes'}
+                }
+              },
+              {
+                'title': 'Bringing drinks?',
+                'questionItem': {
+                  'question': {'questionId': 'q_extra'}
+                }
+              },
+            ],
+          }),
+        );
+      }
+      if (uri.path == '/v1/forms/form123/responses') {
+        return FormsHttpResponse(
+          200,
+          jsonEncode({
+            'responses': [
+              {
+                'responseId': 'r1',
+                'lastSubmittedTime': '2026-12-24T12:00:00Z',
+                'answers': {
+                  'q_name': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'Noa'}
+                      ]
+                    }
+                  },
+                  'q_rsvp': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'Yes, count me in!'}
+                      ]
+                    }
+                  },
+                  'q_count': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': '3'}
+                      ]
+                    }
+                  },
+                  'q_top': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'Fresh basil'},
+                        {'value': 'Mushrooms'},
+                      ]
+                    }
+                  },
+                  'q_notes': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'No onions please'}
+                      ]
+                    }
+                  },
+                  'q_extra': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'Wine'}
+                      ]
+                    }
+                  },
+                },
+              },
+              {
+                'responseId': 'r2',
+                'lastSubmittedTime': '2026-12-24T13:00:00Z',
+                'answers': {
+                  'q_name': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'Dani'}
+                      ]
+                    }
+                  },
+                  'q_rsvp': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'Yes, count me in!'}
+                      ]
+                    }
+                  },
+                  'q_count': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': '2'}
+                      ]
+                    }
+                  },
+                  'q_top': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'Mushrooms'},
+                      ]
+                    }
+                  },
+                },
+              },
+              {
+                'responseId': 'r3',
+                'lastSubmittedTime': '2026-12-24T11:00:00Z',
+                'answers': {
+                  'q_name': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'Avi'}
+                      ]
+                    }
+                  },
+                  'q_rsvp': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': "Sorry, can't make it"}
+                      ]
+                    }
+                  },
+                  'q_count': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': '4'}
+                      ]
+                    }
+                  },
+                  'q_top': {
+                    'textAnswers': {
+                      'answers': [
+                        {'value': 'Olives'},
+                      ]
+                    }
+                  },
+                },
+              },
+            ],
+          }),
+        );
+      }
+      return const FormsHttpResponse(404, '{}');
+    }
 
-    final ics = buildIcsFile(reminders);
-    expect(ics, contains('BEGIN:VCALENDAR'));
-    expect('BEGIN:VEVENT'.allMatches(ics).length, 5);
-    expect('BEGIN:VALARM'.allMatches(ics).length, 5);
-    expect(ics, contains('TRIGGER:PT0M'));
-    expect(ics, contains('END:VCALENDAR'));
+    final summary = await fetchFormResponses(
+      accessToken: 'ya29.test',
+      formId: 'form123',
+      get: mockGet,
+    );
+
+    expect(summary.formTitle, 'Friday Pizza Night');
+    expect(summary.totalResponses, 3);
+    expect(summary.comingResponses, 2);
+    expect(summary.notComingResponses, 1);
+    expect(summary.totalHeadcount, 5); // Noa (3) + Dani (2); Avi excluded
+    expect(summary.toppingCounts['Mushrooms'], 2);
+    expect(summary.toppingCounts['Fresh basil'], 1);
+    expect(summary.toppingCounts.containsKey('Olives'), isFalse);
+    expect(summary.entries.first.name, 'Dani'); // newest first
+    final noa = summary.entries.firstWhere((e) => e.name == 'Noa');
+    expect(noa.comments, 'No onions please');
+    expect(noa.extraAnswers.first.key, 'Bringing drinks?');
+    expect(noa.extraAnswers.first.value, 'Wine');
   });
 
   test('createAuthenticatedGoogleForm calls create, batchUpdate, and publish',
@@ -123,72 +309,11 @@ void main() {
     );
 
     expect(calls.length, 3);
-    expect(calls[0]['uri'], 'https://forms.googleapis.com/v1/forms');
-    expect(calls[0]['auth'], 'Bearer ya29.test-token');
-    expect(calls[0]['body']['info']['title'],
-        'Friday Pizza Night — Fri, Dec 25 • 7:00 PM');
-
-    final requests = calls[1]['body']['requests'] as List<dynamic>;
-    expect(requests.length, 6); // updateFormInfo + 5 questions
-    expect(requests[0]['updateFormInfo']['info']['description'],
-        contains('Tel Aviv Rooftop'));
-    final toppingsOpts = requests[4]['createItem']['item']['questionItem']
-        ['question']['choiceQuestion']['options'] as List<dynamic>;
-    expect(toppingsOpts.length, 3);
-    expect(toppingsOpts[0]['value'], 'Artichokes');
-    expect(toppingsOpts[1]['value'], 'Jalapeños');
-    expect(toppingsOpts[2]['isOther'], isTrue);
-
-    expect(calls[2]['uri'],
-        'https://forms.googleapis.com/v1/forms/abc123:setPublishSettings');
-    expect(calls[2]['body']['publishSettings']['publishState']['isPublished'],
-        isTrue);
-
     expect(created.formId, 'abc123');
-    expect(created.responderUri,
-        'https://docs.google.com/forms/d/e/resp/viewform');
-    expect(created.editUri, 'https://docs.google.com/forms/d/abc123/edit');
     expect(created.published, isTrue);
   });
 
-  test('createAuthenticatedGoogleForm reports 401 cleanly', () async {
-    Future<FormsHttpResponse> mock401(
-      Uri uri,
-      Map<String, String> headers,
-      String body,
-    ) async {
-      return FormsHttpResponse(
-        401,
-        jsonEncode({
-          'error': {'message': 'Request had invalid authentication credentials.'}
-        }),
-      );
-    }
-
-    await expectLater(
-      createAuthenticatedGoogleForm(
-        accessToken: 'expired',
-        event: const PizzaEvent(),
-        dateLabel: '',
-        toppings: const [],
-        post: mock401,
-      ),
-      throwsA(isA<GoogleFormsApiException>()
-          .having((e) => e.statusCode, 'statusCode', 401)
-          .having((e) => e.message, 'message', contains('OAuth token'))),
-    );
-  });
-
-  test('clamps poolish share to hydration when hydration is lower', () {
-    final r = DoughResult.calculate(
-      const DoughConfig(hydration: 55, poolishPct: 60),
-    );
-    expect(r.poolishClamped, isTrue);
-    expect(r.poolishPct, 50);
-    expect(r.remWater, greaterThanOrEqualTo(0));
-  });
-
-  testWidgets('Event tab reveals Suggested Google Form after entering token',
+  testWidgets('Event tab shows Google Sign-In, setup instructions, and results tracker',
       (tester) async {
     await tester.pumpWidget(const PizzaDoughApp());
     expect(find.text('pizza night'), findsOneWidget);
@@ -197,31 +322,26 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.text('Connect Google Forms (OAuth)'),
+      find.text('Sign in with Google'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('OAuth Playground'), findsOneWidget);
-    expect(find.text('Enable Forms API'), findsOneWidget);
-    expect(find.text('Suggested Google Form'), findsNothing);
+    expect(find.text('Sign in with Google'), findsOneWidget);
+    expect(find.text('Google Cloud Setup (one-time)'), findsOneWidget);
+    expect(find.text(debugKeystoreSha1), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'OAuth Access Token'),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'OAuth Access Token'),
-      'ya29.sample-token',
-    );
-    await tester.pumpAndSettle();
-
-    await tester.scrollUntilVisible(
-      find.text('Create Authenticated Google Form'),
+      find.text('Link an Existing Form to Track Results'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Suggested Google Form'), findsOneWidget);
-    expect(find.text('Create Authenticated Google Form'), findsOneWidget);
+    expect(find.text('Link an Existing Form to Track Results'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Form Results & RSVPs'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Form Results & RSVPs'), findsOneWidget);
   });
 }

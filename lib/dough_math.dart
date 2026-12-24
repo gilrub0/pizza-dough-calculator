@@ -40,6 +40,8 @@ class PizzaEvent {
   final String note;
   final String formUrl;
   final String formEditUrl;
+  final String formId;
+  final String serverClientId;
   final int expectedGuests;
   final int? dateTimeMillis;
 
@@ -49,6 +51,8 @@ class PizzaEvent {
     this.note = '',
     this.formUrl = '',
     this.formEditUrl = '',
+    this.formId = '',
+    this.serverClientId = '',
     this.expectedGuests = 4,
     this.dateTimeMillis,
   });
@@ -63,6 +67,8 @@ class PizzaEvent {
     String? note,
     String? formUrl,
     String? formEditUrl,
+    String? formId,
+    String? serverClientId,
     int? expectedGuests,
     int? dateTimeMillis,
     bool clearDateTime = false,
@@ -73,6 +79,8 @@ class PizzaEvent {
       note: note ?? this.note,
       formUrl: formUrl ?? this.formUrl,
       formEditUrl: formEditUrl ?? this.formEditUrl,
+      formId: formId ?? this.formId,
+      serverClientId: serverClientId ?? this.serverClientId,
       expectedGuests: expectedGuests ?? this.expectedGuests,
       dateTimeMillis:
           clearDateTime ? null : (dateTimeMillis ?? this.dateTimeMillis),
@@ -85,6 +93,8 @@ class PizzaEvent {
         'note': note,
         'formUrl': formUrl,
         'formEditUrl': formEditUrl,
+        'formId': formId,
+        'serverClientId': serverClientId,
         'expectedGuests': expectedGuests,
         'dateTimeMillis': dateTimeMillis,
       };
@@ -97,6 +107,8 @@ class PizzaEvent {
         note: json['note'] as String? ?? '',
         formUrl: json['formUrl'] as String? ?? '',
         formEditUrl: json['formEditUrl'] as String? ?? '',
+        formId: json['formId'] as String? ?? '',
+        serverClientId: json['serverClientId'] as String? ?? '',
         expectedGuests: (json['expectedGuests'] as num?)?.toInt() ?? 4,
         dateTimeMillis: (json['dateTimeMillis'] as num?)?.toInt(),
       );

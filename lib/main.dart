@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import 'dough_math.dart';
 import 'google_forms_api.dart';
@@ -188,15 +190,30 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   late final TextEditingController _eventLocationCtrl;
   late final TextEditingController _eventNoteCtrl;
   late final TextEditingController _formUrlCtrl;
+  late final TextEditingController _existingFormCtrl;
+  late final TextEditingController _serverClientIdCtrl;
   late final TextEditingController _oauthTokenCtrl;
 
   final Set<String> _checkedItems = {};
   List<ToppingItem> _toppings = List<ToppingItem>.from(_defaultToppings);
   bool _fineTuneExpanded = false;
+
+  // Google Sign-In & Forms API state
+  StreamSubscription<GoogleSignInAuthenticationEvent>? _authSub;
+  GoogleSignInAccount? _googleAccount;
+  String? _googleInitClientId;
+  bool _signingIn = false;
+  String? _authError;
   bool _obscureToken = true;
   bool _creatingForm = false;
   String? _formError;
   String? _formSuccess;
+  String? _existingFormError;
+
+  // Tracked form results state
+  bool _loadingResults = false;
+  String? _resultsError;
+  FormResultsSummary? _results;
 
   @override
   void initState() {
@@ -209,13 +226,23 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     _eventLocationCtrl = TextEditingController(text: _event.location);
     _eventNoteCtrl = TextEditingController(text: _event.note);
     _formUrlCtrl = TextEditingController(text: _event.formUrl);
+    _existingFormCtrl = TextEditingController();
+    _serverClientIdCtrl =
+        TextEditingController(text: compileTimeServerClientId);
     _oauthTokenCtrl = TextEditingController();
     _loadToppings();
     _loadEvent();
+    if (compileTimeServerClientId.isNotEmpty) {
+      unawaited(_ensureGoogleInitialized(
+        compileTimeServerClientId,
+        attemptSilent: true,
+      ));
+    }
   }
 
   @override
   void dispose() {
+    _authSub?.cancel();
     _ballsCtrl.dispose();
     _flourCtrl.dispose();
     _weightCtrl.dispose();
@@ -224,6 +251,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     _eventLocationCtrl.dispose();
     _eventNoteCtrl.dispose();
     _formUrlCtrl.dispose();
+    _existingFormCtrl.dispose();
+    _serverClientIdCtrl.dispose();
     _oauthTokenCtrl.dispose();
     super.dispose();
   }
@@ -263,6 +292,9 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       final loaded = PizzaEvent.fromJson(decoded);
       if (!mounted) return;
+      final effectiveClientId = loaded.serverClientId.trim().isNotEmpty
+          ? loaded.serverClientId.trim()
+          : compileTimeServerClientId;
       setState(() {
         _event = loaded;
         if (loaded.dateTime != null) {
@@ -273,6 +305,13 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       _eventLocationCtrl.text = loaded.location;
       _eventNoteCtrl.text = loaded.note;
       _formUrlCtrl.text = loaded.formUrl;
+      if (effectiveClientId.isNotEmpty) {
+        _serverClientIdCtrl.text = effectiveClientId;
+        unawaited(_ensureGoogleInitialized(
+          effectiveClientId,
+          attemptSilent: true,
+        ));
+      }
     } catch (_) {
       // Ignore in widget tests / non-Android hosts
     }
@@ -497,6 +536,179 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     }
   }
 
+  Future<void> _ensureGoogleInitialized(
+    String clientId, {
+    bool attemptSilent = false,
+  }) async {
+    final clean = clientId.trim();
+    if (clean.isEmpty) return;
+
+    _authSub ??= GoogleSignIn.instance.authenticationEvents.listen(
+        (event) {
+          if (!mounted) return;
+          switch (event) {
+            case GoogleSignInAuthenticationEventSignIn():
+              setState(() {
+                _googleAccount = event.user;
+                _authError = null;
+              });
+            case GoogleSignInAuthenticationEventSignOut():
+              setState(() {
+                _googleAccount = null;
+              });
+          }
+        },
+        onError: (Object err) {
+          if (!mounted) return;
+          if (err is GoogleSignInException &&
+              err.code == GoogleSignInExceptionCode.canceled) {
+            return;
+          }
+          setState(() {
+            _authError = _friendlySignInError(err);
+          });
+        },
+      );
+
+    if (_googleInitClientId == clean) return;
+    try {
+      await GoogleSignIn.instance.initialize(serverClientId: clean);
+      _googleInitClientId = clean;
+      if (attemptSilent) {
+        final attempt = GoogleSignIn.instance.attemptLightweightAuthentication();
+        if (attempt != null) {
+          final acct = await attempt;
+          if (mounted && acct != null) {
+            setState(() => _googleAccount = acct);
+          }
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _authError = _friendlySignInError(e);
+      });
+    }
+  }
+
+  String _friendlySignInError(Object err) {
+    if (err is GoogleSignInException) {
+      return switch (err.code) {
+        GoogleSignInExceptionCode.canceled => 'Sign-in cancelled.',
+        GoogleSignInExceptionCode.clientConfigurationError =>
+          'OAuth configuration error. Check that your Android OAuth client matches package "$androidPackageName", SHA-1 "$debugKeystoreSha1", and that you pasted your Web Client ID.',
+        GoogleSignInExceptionCode.uiUnavailable =>
+          'Google Sign-In UI is unavailable on this device.',
+        _ => err.description ?? 'Google Sign-In failed (${err.code.name}).',
+      };
+    }
+    return 'Google Sign-In error: $err';
+  }
+
+  Future<void> _saveServerClientId() async {
+    final id = _serverClientIdCtrl.text.trim();
+    HapticFeedback.selectionClick();
+    _updateEvent(_event.copyWith(serverClientId: id));
+    setState(() {
+      _authError = null;
+    });
+    if (id.isEmpty) return;
+    await _ensureGoogleInitialized(id, attemptSilent: true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Web OAuth Client ID saved'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _signInWithGoogle() async {
+    final clientId = _serverClientIdCtrl.text.trim().isNotEmpty
+        ? _serverClientIdCtrl.text.trim()
+        : _event.serverClientId.trim();
+    if (clientId.isEmpty) {
+      setState(() {
+        _authError =
+            'Paste your Web OAuth Client ID in the Google Cloud Setup section below first.';
+      });
+      return;
+    }
+
+    HapticFeedback.lightImpact();
+    setState(() {
+      _signingIn = true;
+      _authError = null;
+    });
+
+    try {
+      await _ensureGoogleInitialized(clientId);
+      final account = await GoogleSignIn.instance.authenticate(
+        scopeHint: googleFormsScopes,
+      );
+      await account.authorizationClient.authorizeScopes(googleFormsScopes);
+      if (!mounted) return;
+      setState(() {
+        _googleAccount = account;
+        _signingIn = false;
+        _authError = null;
+      });
+      if (_event.serverClientId.trim() != clientId) {
+        _updateEvent(_event.copyWith(serverClientId: clientId));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _signingIn = false;
+        _authError = _friendlySignInError(e);
+      });
+    }
+  }
+
+  Future<void> _signOutGoogle() async {
+    HapticFeedback.selectionClick();
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {
+      // Ignore if not initialized
+    }
+    if (!mounted) return;
+    setState(() {
+      _googleAccount = null;
+      _authError = null;
+    });
+  }
+
+  Future<String?> _getActiveAccessToken({
+    bool interactive = true,
+    String? clearStaleToken,
+  }) async {
+    final acct = _googleAccount;
+    if (acct != null) {
+      if (clearStaleToken != null && clearStaleToken.isNotEmpty) {
+        try {
+          await acct.authorizationClient.clearAuthorizationToken(
+            accessToken: clearStaleToken,
+          );
+        } catch (_) {
+          // Non-fatal
+        }
+      }
+      var auth =
+          await acct.authorizationClient.authorizationForScopes(googleFormsScopes);
+      if (auth == null && interactive) {
+        auth = await acct.authorizationClient.authorizeScopes(googleFormsScopes);
+      }
+      if (auth != null && auth.accessToken.isNotEmpty) {
+        return auth.accessToken;
+      }
+    }
+
+    final manual = _oauthTokenCtrl.text.trim();
+    if (manual.isNotEmpty) return manual;
+    return null;
+  }
+
   Future<void> _pasteTokenFromClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final pasted = (data?.text ?? '').trim();
@@ -515,12 +727,12 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       _oauthTokenCtrl.text = pasted;
       _formError = null;
       _formSuccess = null;
+      _resultsError = null;
     });
   }
 
   Future<void> _createGoogleFormViaApi(String dateLabel) async {
-    final token = _oauthTokenCtrl.text.trim();
-    if (token.isEmpty || _creatingForm) return;
+    if (_creatingForm) return;
     HapticFeedback.lightImpact();
 
     setState(() {
@@ -530,14 +742,42 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     });
 
     try {
-      final created = await createAuthenticatedGoogleForm(
-        accessToken: token,
-        event: _event,
-        dateLabel: dateLabel,
-        toppings: _toppings,
-      );
+      var token = await _getActiveAccessToken(interactive: true);
+      if (token == null || token.isEmpty) {
+        throw const GoogleFormsApiException(
+          'Sign in with Google (or paste a temporary OAuth token) first.',
+        );
+      }
+
+      CreatedGoogleForm created;
+      try {
+        created = await createAuthenticatedGoogleForm(
+          accessToken: token,
+          event: _event,
+          dateLabel: dateLabel,
+          toppings: _toppings,
+        );
+      } on GoogleFormsApiException catch (e) {
+        if (e.statusCode == 401 && _googleAccount != null) {
+          token = await _getActiveAccessToken(
+            interactive: true,
+            clearStaleToken: token,
+          );
+          if (token == null || token.isEmpty) rethrow;
+          created = await createAuthenticatedGoogleForm(
+            accessToken: token,
+            event: _event,
+            dateLabel: dateLabel,
+            toppings: _toppings,
+          );
+        } else {
+          rethrow;
+        }
+      }
+
       if (!mounted) return;
       final updated = _event.copyWith(
+        formId: created.formId,
         formUrl: created.responderUri,
         formEditUrl: created.editUri,
       );
@@ -545,9 +785,11 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       setState(() {
         _event = updated;
         _creatingForm = false;
+        _results = null;
+        _resultsError = null;
         _formSuccess = created.published
-            ? 'Form created & published! Ready to share with friends.'
-            : 'Form created! Open it in Google Forms to confirm publishing before sharing.';
+            ? 'Form created & published! Share the link below and refresh results anytime.'
+            : 'Form created! Open Edit Form to confirm publishing before sharing.';
       });
       await _saveEvent();
     } on GoogleFormsApiException catch (e) {
@@ -560,9 +802,167 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       if (!mounted) return;
       setState(() {
         _creatingForm = false;
-        _formError = 'Unexpected error creating form: $e';
+        _formError = _friendlySignInError(e);
       });
     }
+  }
+
+  void _applyExistingFormLink() {
+    final raw = _existingFormCtrl.text.trim();
+    if (raw.isEmpty) return;
+    HapticFeedback.selectionClick();
+    final parsed = extractGoogleFormId(raw);
+
+    if (parsed.isResponderOnlyUrl) {
+      setState(() {
+        _existingFormError =
+            'That is a published share link (/forms/d/e/...). The Google Forms API needs the Edit URL (docs.google.com/forms/d/{ID}/edit) or raw Form ID.';
+      });
+      return;
+    }
+    if (parsed.formId == null || parsed.formId!.isEmpty) {
+      setState(() {
+        _existingFormError =
+            'Could not find a Form ID. Paste the full Edit URL (docs.google.com/forms/d/{ID}/edit) or the Form ID itself.';
+      });
+      return;
+    }
+
+    final id = parsed.formId!;
+    final editUrl = 'https://docs.google.com/forms/d/$id/edit';
+    final viewUrl = _event.formUrl.trim().isNotEmpty &&
+            _event.formId.trim() == id
+        ? _event.formUrl
+        : 'https://docs.google.com/forms/d/$id/viewform';
+
+    _formUrlCtrl.text = viewUrl;
+    setState(() {
+      _existingFormError = null;
+      _results = null;
+      _resultsError = null;
+      _event = _event.copyWith(
+        formId: id,
+        formEditUrl: editUrl,
+        formUrl: viewUrl,
+      );
+    });
+    _existingFormCtrl.clear();
+    _saveEvent();
+
+    if (_hasAuthSession) {
+      unawaited(_refreshFormResults());
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Form linked! Sign in with Google to load responses.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  bool get _hasAuthSession =>
+      _googleAccount != null || _oauthTokenCtrl.text.trim().isNotEmpty;
+
+  Future<void> _refreshFormResults() async {
+    if (_loadingResults) return;
+    final activeFormId = _event.formId.trim().isNotEmpty
+        ? _event.formId.trim()
+        : (extractGoogleFormId(_event.formEditUrl).formId ??
+            extractGoogleFormId(_event.formUrl).formId ??
+            '');
+    if (activeFormId.isEmpty) {
+      setState(() {
+        _resultsError =
+            'No trackable Form ID yet. Create a form above or link an existing form\'s Edit URL.';
+      });
+      return;
+    }
+
+    HapticFeedback.lightImpact();
+    setState(() {
+      _loadingResults = true;
+      _resultsError = null;
+    });
+
+    try {
+      var token = await _getActiveAccessToken(interactive: true);
+      if (token == null || token.isEmpty) {
+        throw const GoogleFormsApiException(
+          'Sign in with Google (or paste a temporary OAuth token) first.',
+        );
+      }
+
+      FormResultsSummary summary;
+      try {
+        summary = await fetchFormResponses(
+          accessToken: token,
+          formId: activeFormId,
+        );
+      } on GoogleFormsApiException catch (e) {
+        if (e.statusCode == 401 && _googleAccount != null) {
+          token = await _getActiveAccessToken(
+            interactive: true,
+            clearStaleToken: token,
+          );
+          if (token == null || token.isEmpty) rethrow;
+          summary = await fetchFormResponses(
+            accessToken: token,
+            formId: activeFormId,
+          );
+        } else {
+          rethrow;
+        }
+      }
+
+      if (!mounted) return;
+      _formUrlCtrl.text = summary.responderUri;
+      setState(() {
+        _loadingResults = false;
+        _results = summary;
+        _event = _event.copyWith(
+          formId: summary.formId,
+          formUrl: summary.responderUri,
+          formEditUrl: summary.editUri,
+        );
+      });
+      await _saveEvent();
+    } on GoogleFormsApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingResults = false;
+        _resultsError = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingResults = false;
+        _resultsError = _friendlySignInError(e);
+      });
+    }
+  }
+
+  void _syncDoughBallsTo(int count) {
+    final safe = count.clamp(1, 100);
+    HapticFeedback.lightImpact();
+    setState(() {
+      _event = _event.copyWith(expectedGuests: safe);
+      _cfg = _cfg.copyWith(
+        mode: ScaleMode.balls,
+        balls: safe,
+        clearManualBatches: true,
+      );
+    });
+    _ballsCtrl.text = '$safe';
+    _saveEvent();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Dough calculator set to $safe ball${safe == 1 ? '' : 's'}',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   Future<void> _addSingleCalendarEvent(CalendarReminder reminder) async {
@@ -2776,35 +3176,517 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         ),
         const SizedBox(height: 14),
 
-        // Google Forms OAuth instructions + token input card
-        Card(
-          child: Padding(
+        // Google Sign-In card (with in-app one-time Google Cloud instructions)
+        _buildGoogleAccountCard(palette, scheme),
+        const SizedBox(height: 14),
+
+        // Create / Suggested Google Form card
+        _buildCreateFormCard(dateLabel, toppingChoices, palette, scheme),
+        const SizedBox(height: 14),
+
+        // Share Invite & Link Existing Form card
+        _buildShareAndLinkFormCard(dateLabel, hasLink, palette, scheme),
+        const SizedBox(height: 14),
+
+        // Live Form Results Tracker card
+        _buildFormResultsCard(palette, scheme),
+      ],
+    );
+  }
+
+  Widget _buildGoogleAccountCard(DoughPalette palette, ColorScheme scheme) {
+    final signedIn = _googleAccount != null;
+    final hasClientId = _serverClientIdCtrl.text.trim().isNotEmpty ||
+        _event.serverClientId.trim().isNotEmpty;
+    final hasManualToken = _oauthTokenCtrl.text.trim().isNotEmpty;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  signedIn
+                      ? Icons.verified_user_rounded
+                      : Icons.account_circle_outlined,
+                  size: 22,
+                  color: signedIn ? palette.toppingsHeader : palette.eventHeader,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Google Account',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                if (signedIn)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: palette.toppingsHeader.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'Connected',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: palette.toppingsHeader,
+                      ),
+                    ),
+                  )
+                else if (hasManualToken)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'Temp token',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (signedIn) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: palette.subtleBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: scheme.primaryContainer,
+                      foregroundColor: scheme.onPrimaryContainer,
+                      child: Text(
+                        (_googleAccount!.displayName?.isNotEmpty == true
+                                ? _googleAccount!.displayName![0]
+                                : _googleAccount!.email[0])
+                            .toUpperCase(),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_googleAccount!.displayName?.isNotEmpty == true)
+                            Text(
+                              _googleAccount!.displayName!,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          Text(
+                            _googleAccount!.email,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: palette.mutedText,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _signOutGoogle,
+                      child: const Text('Sign out'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Tokens refresh automatically — no need to paste anything again.',
+                style: TextStyle(fontSize: 11.5, color: palette.mutedText),
+              ),
+            ] else ...[
+              Text(
+                'Sign in once with Google to create RSVP forms and track live responses automatically.',
+                style: TextStyle(fontSize: 12.5, color: palette.mutedText),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _signingIn ? null : _signInWithGoogle,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                icon: _signingIn
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.login_rounded, size: 19),
+                label: Text(
+                  _signingIn ? 'Signing in...' : 'Sign in with Google',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+            if (_authError != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  _authError!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 6),
+                initiallyExpanded: !signedIn && !hasClientId && !hasManualToken,
+                leading: Icon(Icons.settings_outlined,
+                    size: 18, color: palette.mutedText),
+                title: const Text(
+                  'Google Cloud Setup (one-time)',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  hasClientId
+                      ? 'Web OAuth Client ID configured'
+                      : 'Required once for native Google Sign-In',
+                  style: TextStyle(fontSize: 11.5, color: palette.mutedText),
+                ),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: palette.subtleBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Using someone else\'s APK? Ask the owner to add your Gmail as a Test User — you do NOT need your own Google Cloud project.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'If setting up your own Google Cloud project (once):',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          '1. Enable Google Forms API in your project.\n'
+                          '2. On the OAuth Consent Screen, pick External → Testing, add your Gmail under Test Users, and add both scopes below.',
+                          style: TextStyle(fontSize: 12, height: 1.35),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            ActionChip(
+                              avatar: const Icon(Icons.open_in_new_rounded,
+                                  size: 14),
+                              label: const Text('Forms API',
+                                  style: TextStyle(fontSize: 11.5)),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _openUrl(googleFormsConsoleUrl),
+                            ),
+                            ActionChip(
+                              avatar: const Icon(Icons.open_in_new_rounded,
+                                  size: 14),
+                              label: const Text('Consent Screen',
+                                  style: TextStyle(fontSize: 11.5)),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  _openUrl(googleConsentConsoleUrl),
+                            ),
+                            ActionChip(
+                              avatar: const Icon(Icons.open_in_new_rounded,
+                                  size: 14),
+                              label: const Text('Credentials',
+                                  style: TextStyle(fontSize: 11.5)),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  _openUrl(googleCredentialsConsoleUrl),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        _copyableValueTile(
+                          label: 'Scope 1 (create/edit forms)',
+                          value: googleFormsBodyScope,
+                          palette: palette,
+                          scheme: scheme,
+                        ),
+                        const SizedBox(height: 6),
+                        _copyableValueTile(
+                          label: 'Scope 2 (read form responses)',
+                          value: googleFormsResponsesScope,
+                          palette: palette,
+                          scheme: scheme,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          '3. In Credentials, create an Android OAuth Client ID using these exact values:',
+                          style: TextStyle(fontSize: 12, height: 1.35),
+                        ),
+                        const SizedBox(height: 6),
+                        _copyableValueTile(
+                          label: 'Package name',
+                          value: androidPackageName,
+                          palette: palette,
+                          scheme: scheme,
+                        ),
+                        const SizedBox(height: 6),
+                        _copyableValueTile(
+                          label: 'SHA-1 certificate fingerprint',
+                          value: debugKeystoreSha1,
+                          palette: palette,
+                          scheme: scheme,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          '4. Also create a Web application OAuth Client ID in the same project, copy its Client ID, and save it below:',
+                          style: TextStyle(fontSize: 12, height: 1.35),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _serverClientIdCtrl,
+                          enableSuggestions: false,
+                          autocorrect: false,
+                          decoration: InputDecoration(
+                            labelText: 'Web OAuth Client ID',
+                            hintText: '123456-abc.apps.googleusercontent.com',
+                            isDense: true,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: FilledButton.tonalIcon(
+                            onPressed: _saveServerClientId,
+                            icon: const Icon(Icons.save_outlined, size: 17),
+                            label: const Text('Save Client ID'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 4),
+                leading: Icon(Icons.key_outlined,
+                    size: 18, color: palette.mutedText),
+                title: const Text(
+                  'Or use a temporary OAuth token',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  'Optional fallback via OAuth Playground (1h expiry)',
+                  style: TextStyle(fontSize: 11.5, color: palette.mutedText),
+                ),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: ActionChip(
+                      avatar: const Icon(Icons.open_in_new_rounded, size: 14),
+                      label: const Text('Open OAuth Playground',
+                          style: TextStyle(fontSize: 11.5)),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _openUrl(oauthPlaygroundUrl),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _oauthTokenCtrl,
+                    obscureText: _obscureToken,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: 'Temporary Access Token',
+                      hintText: 'ya29.a0...',
+                      helperText: 'In memory only — never written to disk',
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip:
+                                _obscureToken ? 'Show token' : 'Hide token',
+                            onPressed: () =>
+                                setState(() => _obscureToken = !_obscureToken),
+                            icon: Icon(
+                              _obscureToken
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 18,
+                            ),
+                          ),
+                          if (_oauthTokenCtrl.text.isNotEmpty)
+                            IconButton(
+                              tooltip: 'Clear token',
+                              onPressed: () => setState(() {
+                                _oauthTokenCtrl.clear();
+                                _formError = null;
+                                _formSuccess = null;
+                              }),
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            ),
+                        ],
+                      ),
+                    ),
+                    onChanged: (_) => setState(() {
+                      _formError = null;
+                      _formSuccess = null;
+                    }),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _pasteTokenFromClipboard,
+                      icon: const Icon(Icons.content_paste_rounded, size: 16),
+                      label: const Text('Paste token'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _copyableValueTile({
+    required String label,
+    required String value,
+    required DoughPalette palette,
+    required ColorScheme scheme,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () async {
+        await Clipboard.setData(ClipboardData(text: value));
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$label copied'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardTheme.color,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: palette.border),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 10.5, color: palette.mutedText),
+                  ),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontSize: 11.2,
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(Icons.copy_rounded, size: 15, color: scheme.primary),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCreateFormCard(
+    String dateLabel,
+    List<String> toppingChoices,
+    DoughPalette palette,
+    ColorScheme scheme,
+  ) {
+    final canCreate = _hasAuthSession && !_creatingForm;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(height: 4, color: scheme.primary),
+          Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.lock_open_rounded,
-                        size: 20, color: palette.eventHeader),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Connect Google Forms (OAuth)',
-                        style: TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ],
+                const Text(
+                  'Create Google Form',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 3),
                 Text(
-                  'Generate a temporary OAuth 2.0 access token, paste it below, review the suggested form, and create it directly via the Google Forms API.',
-                  style: TextStyle(fontSize: 12.5, color: palette.mutedText),
+                  '${_event.title.trim().isEmpty ? 'Pizza Night' : _event.title.trim()}'
+                  '${dateLabel.isNotEmpty ? ' — $dateLabel' : ''}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.mutedText,
+                  ),
                 ),
-                const SizedBox(height: 12),
-
-                // Step-by-step OAuth instructions with clickable links
+                const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -2815,227 +3697,449 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        '1. Open Google OAuth 2.0 Playground and sign in.',
-                        style: TextStyle(
-                            fontSize: 12.5, fontWeight: FontWeight.w600),
+                      const _FormPreviewRow(
+                          icon: Icons.person_outline_rounded,
+                          text: 'Your name (short answer, required)'),
+                      const _FormPreviewRow(
+                          icon: Icons.how_to_reg_outlined,
+                          text: 'Are you coming? (Yes / No, required)'),
+                      const _FormPreviewRow(
+                          icon: Icons.groups_outlined,
+                          text: 'How many are you? (dropdown 1–10)'),
+                      _FormPreviewRow(
+                        icon: Icons.local_pizza_outlined,
+                        text:
+                            'Toppings (${toppingChoices.join(', ')} + Other)',
                       ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          ActionChip(
-                            avatar: const Icon(Icons.open_in_new_rounded,
-                                size: 15),
-                            label: const Text('OAuth Playground',
-                                style: TextStyle(fontSize: 12)),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _openUrl(
-                              oauthPlaygroundUrl,
-                              failMessage:
-                                  'Open developers.google.com/oauthplayground',
-                            ),
-                          ),
-                          ActionChip(
-                            avatar: const Icon(Icons.open_in_new_rounded,
-                                size: 15),
-                            label: const Text('Enable Forms API',
-                                style: TextStyle(fontSize: 12)),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _openUrl(
-                              googleFormsConsoleUrl,
-                              failMessage:
-                                  'Open console.cloud.google.com to enable Forms API',
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        '2. Under Step 1 ("Select & authorize APIs"), paste this scope and click Authorize APIs:',
-                        style: TextStyle(
-                            fontSize: 12.5, fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 6),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () async {
-                          await Clipboard.setData(
-                            const ClipboardData(text: googleFormsScope),
-                          );
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Scope copied to clipboard'),
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).cardTheme.color,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: palette.border),
-                          ),
-                          child: Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  googleFormsScope,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontFamily: 'monospace',
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Icon(Icons.copy_rounded,
-                                  size: 16, color: scheme.primary),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        '3. Click "Exchange authorization code for tokens" and copy the Access token (starts with ya29.).',
-                        style: TextStyle(
-                            fontSize: 12.5, fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Note: The second link above is only needed if using your own Google Cloud OAuth client.',
-                        style:
-                            TextStyle(fontSize: 11, color: palette.mutedText),
-                      ),
+                      const _FormPreviewRow(
+                          icon: Icons.comment_outlined,
+                          text: 'Comments / allergies / requests (free text)',
+                          last: true),
                     ],
                   ),
                 ),
-                const SizedBox(height: 14),
-
-                // Token field (kept in memory only)
-                TextField(
-                  controller: _oauthTokenCtrl,
-                  obscureText: _obscureToken,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  decoration: InputDecoration(
-                    labelText: 'OAuth Access Token',
-                    hintText: 'ya29.a0...',
-                    helperText: 'Kept in memory only — never saved to disk',
-                    isDense: true,
-                    border: OutlineInputBorder(
+                if (_formError != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: scheme.errorContainer,
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    suffixIcon: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Text(
+                      _formError!,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: scheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                ],
+                if (_formSuccess != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: palette.toppingsHeader.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: palette.toppingsHeader.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Row(
                       children: [
-                        IconButton(
-                          tooltip: _obscureToken ? 'Show token' : 'Hide token',
-                          onPressed: () =>
-                              setState(() => _obscureToken = !_obscureToken),
-                          icon: Icon(
-                            _obscureToken
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            size: 18,
+                        Icon(Icons.check_circle_outline_rounded,
+                            size: 18, color: palette.toppingsHeader),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _formSuccess!,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        if (_oauthTokenCtrl.text.isNotEmpty)
-                          IconButton(
-                            tooltip: 'Clear token',
-                            onPressed: () => setState(() {
-                              _oauthTokenCtrl.clear();
-                              _formError = null;
-                              _formSuccess = null;
-                            }),
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                          ),
                       ],
                     ),
                   ),
-                  onChanged: (_) => setState(() {
-                    _formError = null;
-                    _formSuccess = null;
-                  }),
-                ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: _pasteTokenFromClipboard,
-                    icon: const Icon(Icons.content_paste_rounded, size: 17),
-                    label: const Text('Paste token from clipboard'),
+                ],
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed:
+                      canCreate ? () => _createGoogleFormViaApi(dateLabel) : null,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                  ),
+                  icon: _creatingForm
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.cloud_upload_outlined, size: 19),
+                  label: Text(
+                    _creatingForm
+                        ? 'Creating Google Form...'
+                        : 'Create Google Form',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
+                if (!_hasAuthSession)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Sign in with Google above (or paste a temp token) to enable form creation.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11.5, color: palette.mutedText),
+                    ),
+                  ),
               ],
             ),
           ),
-        ),
+        ],
+      ),
+    );
+  }
 
-        // Suggested Form preview & API creation button (shown after entering token)
-        if (_oauthTokenCtrl.text.trim().isNotEmpty) ...[
-          const SizedBox(height: 14),
-          Card(
-            clipBehavior: Clip.antiAlias,
+  Widget _buildShareAndLinkFormCard(
+    String dateLabel,
+    bool hasLink,
+    DoughPalette palette,
+    ColorScheme scheme,
+  ) {
+    final activeFormId = _event.formId.trim();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Share Invite & Link Existing Form',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Share your form with friends, or paste the Edit URL of a form created before this update to track its responses.',
+              style: TextStyle(fontSize: 12.5, color: palette.mutedText),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _formUrlCtrl,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                labelText: 'Shareable form link (for friends)',
+                hintText: 'https://docs.google.com/forms/d/e/.../viewform',
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                suffixIcon: hasLink
+                    ? IconButton(
+                        tooltip: 'Clear link',
+                        onPressed: () {
+                          _formUrlCtrl.clear();
+                          setState(() {
+                            _results = null;
+                            _resultsError = null;
+                          });
+                          _updateEvent(_event.copyWith(
+                            formUrl: '',
+                            formEditUrl: '',
+                            formId: '',
+                          ));
+                        },
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      )
+                    : null,
+              ),
+              onChanged: (v) {
+                final parsed = extractGoogleFormId(v);
+                _updateEvent(_event.copyWith(
+                  formUrl: v,
+                  formId: parsed.formId ?? _event.formId,
+                ));
+              },
+            ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: hasLink ? () => _shareInvite(dateLabel) : null,
+              icon: const Icon(Icons.share_rounded, size: 18),
+              label: const Text(
+                'Share Invite with Friends',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (hasLink) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: _event.formUrl.trim()),
+                      );
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Form link copied'),
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.link_rounded, size: 18),
+                    label: const Text('Copy Link'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _openUrl(_event.formUrl.trim()),
+                    icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+                    label: const Text('Open Form'),
+                  ),
+                  if (_event.formEditUrl.trim().isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () => _openUrl(_event.formEditUrl.trim()),
+                      icon: const Icon(Icons.edit_note_rounded, size: 18),
+                      label: const Text('Edit Form'),
+                    ),
+                ],
+              ),
+            ],
+            const Divider(height: 24),
+            const Text(
+              'Link an Existing Form to Track Results',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              'Paste the form\'s Edit URL (docs.google.com/forms/d/{ID}/edit) or raw Form ID.',
+              style: TextStyle(fontSize: 11.5, color: palette.mutedText),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _existingFormCtrl,
+                    keyboardType: TextInputType.url,
+                    onSubmitted: (_) => _applyExistingFormLink(),
+                    decoration: InputDecoration(
+                      labelText: 'Existing Form Edit URL or ID',
+                      hintText: 'https://docs.google.com/forms/d/.../edit',
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonal(
+                  onPressed: _applyExistingFormLink,
+                  child: const Text('Link'),
+                ),
+              ],
+            ),
+            if (_existingFormError != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _existingFormError!,
+                style: TextStyle(fontSize: 12, color: scheme.error),
+              ),
+            ],
+            if (activeFormId.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Tracking Form ID: $activeFormId',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                  color: palette.mutedText,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFormResultsCard(DoughPalette palette, ColorScheme scheme) {
+    final res = _results;
+    final hasFormId = _event.formId.trim().isNotEmpty ||
+        extractGoogleFormId(_event.formEditUrl).formId != null ||
+        extractGoogleFormId(_event.formUrl).formId != null;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(height: 4, color: palette.mainWater),
+          Padding(
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(height: 4, color: scheme.primary),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                Row(
+                  children: [
+                    Icon(Icons.insights_rounded,
+                        size: 20, color: palette.mainWater),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Form Results & RSVPs',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: (_loadingResults || !hasFormId || !_hasAuthSession)
+                          ? null
+                          : _refreshFormResults,
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: _loadingResults
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded, size: 17),
+                      label: Text(_loadingResults ? 'Loading' : 'Refresh'),
+                    ),
+                  ],
+                ),
+                if (!hasFormId) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Create a form above or link an existing form\'s Edit URL to track RSVPs, headcount, and topping votes here.',
+                    style: TextStyle(fontSize: 12.5, color: palette.mutedText),
+                  ),
+                ] else if (!_hasAuthSession && res == null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Sign in with Google above to load live responses for this form.',
+                    style: TextStyle(fontSize: 12.5, color: palette.mutedText),
+                  ),
+                ],
+                if (_resultsError != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: scheme.errorContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      _resultsError!,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: scheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                ],
+                if (res != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '${res.formTitle} • Updated ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(res.fetchedAt))}',
+                    style: TextStyle(fontSize: 11.5, color: palette.mutedText),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Icon(Icons.verified_user_outlined,
-                              size: 18, color: scheme.primary),
-                          const SizedBox(width: 6),
-                          const Expanded(
-                            child: Text(
-                              'Suggested Google Form',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w800),
+                      _rsvpStatBox(
+                        'Responses',
+                        '${res.totalResponses}',
+                        palette.mainFlour,
+                        palette,
+                      ),
+                      const SizedBox(width: 6),
+                      _rsvpStatBox(
+                        'Yes',
+                        '${res.comingResponses}',
+                        palette.toppingsHeader,
+                        palette,
+                      ),
+                      const SizedBox(width: 6),
+                      _rsvpStatBox(
+                        'No',
+                        '${res.notComingResponses}',
+                        palette.salt,
+                        palette,
+                      ),
+                      const SizedBox(width: 6),
+                      _rsvpStatBox(
+                        'Headcount',
+                        '${res.totalHeadcount}',
+                        scheme.primary,
+                        palette,
+                      ),
+                    ],
+                  ),
+                  if (res.totalHeadcount > 0) ...[
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                      onPressed: () => _syncDoughBallsTo(res.totalHeadcount),
+                      icon: const Icon(Icons.sync_rounded, size: 18),
+                      label: Text(
+                        'Sync ${res.totalHeadcount} guests → dough balls',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                  if (res.toppingCounts.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Topping Requests',
+                      style:
+                          TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: res.toppingCounts.entries.map((e) {
+                        return Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            '${e.key}: ${e.value}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: scheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              'Token ready',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: scheme.onPrimaryContainer,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${_event.title.trim().isEmpty ? 'Pizza Night' : _event.title.trim()}'
-                        '${dateLabel.isNotEmpty ? ' — $dateLabel' : ''}',
-                        style: const TextStyle(
-                            fontSize: 13.5, fontWeight: FontWeight.w700),
-                      ),
-                      if (_event.location.trim().isNotEmpty)
-                        Text(
-                          'Where: ${_event.location.trim()}',
-                          style:
-                              TextStyle(fontSize: 12, color: palette.mutedText),
-                        ),
-                      const SizedBox(height: 10),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Guest Responses',
+                    style:
+                        TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  if (res.entries.isEmpty)
+                    Text(
+                      'No responses yet. Share the form link with your friends!',
+                      style:
+                          TextStyle(fontSize: 12.5, color: palette.mutedText),
+                    )
+                  else
+                    for (final entry in res.entries)
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(11),
                         decoration: BoxDecoration(
                           color: palette.subtleBg,
                           borderRadius: BorderRadius.circular(12),
@@ -3044,204 +4148,128 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const _FormPreviewRow(
-                                icon: Icons.person_outline_rounded,
-                                text: 'Your name (short answer, required)'),
-                            const _FormPreviewRow(
-                                icon: Icons.how_to_reg_outlined,
-                                text: 'Are you coming? (Yes / No, required)'),
-                            const _FormPreviewRow(
-                                icon: Icons.groups_outlined,
-                                text: 'How many are you? (dropdown 1–10)'),
-                            _FormPreviewRow(
-                              icon: Icons.local_pizza_outlined,
-                              text:
-                                  'Toppings (${toppingChoices.join(', ')} + Other)',
-                            ),
-                            const _FormPreviewRow(
-                                icon: Icons.comment_outlined,
-                                text:
-                                    'Comments / allergies / requests (free text)',
-                                last: true),
-                          ],
-                        ),
-                      ),
-                      if (_formError != null) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: scheme.errorContainer,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            _formError!,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: scheme.onErrorContainer,
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (_formSuccess != null) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: palette.toppingsHeader
-                                .withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: palette.toppingsHeader
-                                  .withValues(alpha: 0.5),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.check_circle_outline_rounded,
-                                  size: 18, color: palette.toppingsHeader),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _formSuccess!,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    entry.name,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: switch (entry.status) {
+                                      RsvpStatus.yes => palette.toppingsHeader
+                                          .withValues(alpha: 0.16),
+                                      RsvpStatus.no =>
+                                        palette.salt.withValues(alpha: 0.2),
+                                      RsvpStatus.unknown =>
+                                        scheme.primaryContainer,
+                                    },
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    switch (entry.status) {
+                                      RsvpStatus.yes =>
+                                        'Coming • ×${entry.partySize}',
+                                      RsvpStatus.no => 'Can\'t make it',
+                                      RsvpStatus.unknown =>
+                                        'Responded • ×${entry.partySize}',
+                                    },
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: switch (entry.status) {
+                                        RsvpStatus.yes =>
+                                          palette.toppingsHeader,
+                                        RsvpStatus.no => palette.mutedText,
+                                        RsvpStatus.unknown =>
+                                          scheme.onPrimaryContainer,
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (entry.toppings.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                'Toppings: ${entry.toppings.join(', ')}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ],
+                            if (entry.comments.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                '“${entry.comments}”',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontStyle: FontStyle.italic,
+                                  color: palette.mutedText,
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: _creatingForm
-                            ? null
-                            : () => _createGoogleFormViaApi(dateLabel),
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                        ),
-                        icon: _creatingForm
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
+                            for (final extra in entry.extraAnswers)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  '${extra.key}: ${extra.value}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: palette.mutedText,
+                                  ),
                                 ),
-                              )
-                            : const Icon(Icons.cloud_upload_outlined, size: 19),
-                        label: Text(
-                          _creatingForm
-                              ? 'Creating Google Form...'
-                              : 'Create Authenticated Google Form',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 14),
-
-        // Save & Share Form link card
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Share Invite Link',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Created form links appear here automatically — or paste an existing Google Form link.',
-                  style: TextStyle(fontSize: 12.5, color: palette.mutedText),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _formUrlCtrl,
-                  keyboardType: TextInputType.url,
-                  decoration: InputDecoration(
-                    labelText: 'Google Form link',
-                    hintText: 'https://docs.google.com/forms/d/e/.../viewform',
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    suffixIcon: hasLink
-                        ? IconButton(
-                            tooltip: 'Clear link',
-                            onPressed: () {
-                              _formUrlCtrl.clear();
-                              _updateEvent(_event.copyWith(
-                                formUrl: '',
-                                formEditUrl: '',
-                              ));
-                            },
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                          )
-                        : null,
-                  ),
-                  onChanged: (v) => _updateEvent(_event.copyWith(formUrl: v)),
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: hasLink ? () => _shareInvite(dateLabel) : null,
-                  icon: const Icon(Icons.share_rounded, size: 18),
-                  label: const Text(
-                    'Share Invite with Friends',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                if (hasLink) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          await Clipboard.setData(
-                            ClipboardData(text: _event.formUrl.trim()),
-                          );
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Form link copied'),
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.link_rounded, size: 18),
-                        label: const Text('Copy Link'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => _openUrl(_event.formUrl.trim()),
-                        icon:
-                            const Icon(Icons.open_in_browser_rounded, size: 18),
-                        label: const Text('Open Form'),
-                      ),
-                      if (_event.formEditUrl.trim().isNotEmpty)
-                        OutlinedButton.icon(
-                          onPressed: () => _openUrl(_event.formEditUrl.trim()),
-                          icon: const Icon(Icons.edit_note_rounded, size: 18),
-                          label: const Text('Edit Form'),
-                        ),
-                    ],
-                  ),
                 ],
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rsvpStatBox(
+    String label,
+    String value,
+    Color accent,
+    DoughPalette palette,
+  ) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        decoration: BoxDecoration(
+          color: palette.subtleBg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: palette.border),
         ),
-      ],
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: accent,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            Text(
+              label,
+              style: TextStyle(fontSize: 10.5, color: palette.mutedText),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
