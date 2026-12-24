@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math' as math;
 
 enum ScaleMode { balls, flour }
@@ -40,6 +39,7 @@ class PizzaEvent {
   final String location;
   final String note;
   final String formUrl;
+  final String formEditUrl;
   final int expectedGuests;
   final int? dateTimeMillis;
 
@@ -48,6 +48,7 @@ class PizzaEvent {
     this.location = '',
     this.note = '',
     this.formUrl = '',
+    this.formEditUrl = '',
     this.expectedGuests = 4,
     this.dateTimeMillis,
   });
@@ -61,6 +62,7 @@ class PizzaEvent {
     String? location,
     String? note,
     String? formUrl,
+    String? formEditUrl,
     int? expectedGuests,
     int? dateTimeMillis,
     bool clearDateTime = false,
@@ -70,6 +72,7 @@ class PizzaEvent {
       location: location ?? this.location,
       note: note ?? this.note,
       formUrl: formUrl ?? this.formUrl,
+      formEditUrl: formEditUrl ?? this.formEditUrl,
       expectedGuests: expectedGuests ?? this.expectedGuests,
       dateTimeMillis:
           clearDateTime ? null : (dateTimeMillis ?? this.dateTimeMillis),
@@ -81,6 +84,7 @@ class PizzaEvent {
         'location': location,
         'note': note,
         'formUrl': formUrl,
+        'formEditUrl': formEditUrl,
         'expectedGuests': expectedGuests,
         'dateTimeMillis': dateTimeMillis,
       };
@@ -92,6 +96,7 @@ class PizzaEvent {
         location: json['location'] as String? ?? '',
         note: json['note'] as String? ?? '',
         formUrl: json['formUrl'] as String? ?? '',
+        formEditUrl: json['formEditUrl'] as String? ?? '',
         expectedGuests: (json['expectedGuests'] as num?)?.toInt() ?? 4,
         dateTimeMillis: (json['dateTimeMillis'] as num?)?.toInt(),
       );
@@ -450,85 +455,6 @@ List<String> resolveFormToppings(List<ToppingItem> toppings) {
     ];
   }
   return names;
-}
-
-String buildGoogleFormAppsScript({
-  required PizzaEvent event,
-  required String dateLabel,
-  required List<ToppingItem> toppings,
-}) {
-  final titleBase = event.title.trim().isEmpty ? 'Pizza Night' : event.title.trim();
-  final formTitle = dateLabel.isNotEmpty ? '$titleBase — $dateLabel' : titleBase;
-
-  final descParts = <String>[
-    'RSVP for $titleBase!',
-    if (dateLabel.isNotEmpty) 'When: $dateLabel',
-    if (event.location.trim().isNotEmpty) 'Where: ${event.location.trim()}',
-    if (event.note.trim().isNotEmpty) event.note.trim(),
-  ];
-
-  final toppingChoices = resolveFormToppings(toppings);
-  final jsTitle = jsonEncode(formTitle);
-  final jsDesc = jsonEncode(descParts.join('\n'));
-  final jsToppings = jsonEncode(toppingChoices);
-
-  return '''function createPizzaNightForm() {
-  var form = FormApp.create($jsTitle);
-  form.setDescription($jsDesc);
-
-  form.addTextItem()
-    .setTitle('Your name')
-    .setRequired(true);
-
-  form.addMultipleChoiceItem()
-    .setTitle('Are you coming?')
-    .setChoiceValues(['Yes, count me in!', 'Sorry, can\\'t make it'])
-    .setRequired(true);
-
-  form.addListItem()
-    .setTitle('How many are you? (if coming)')
-    .setChoiceValues(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])
-    .setRequired(false);
-
-  form.addCheckboxItem()
-    .setTitle('Which toppings would you like?')
-    .setChoiceValues($jsToppings)
-    .showOtherOption(true)
-    .setRequired(false);
-
-  form.addParagraphTextItem()
-    .setTitle('Comments / allergies / requests')
-    .setRequired(false);
-
-  Logger.log('Share this link with friends:\\n' + form.getPublishedUrl());
-  Logger.log('Edit your form:\\n' + form.getEditUrl());
-}''';
-}
-
-String buildFormQuestionsOutline({
-  required PizzaEvent event,
-  required String dateLabel,
-  required List<ToppingItem> toppings,
-}) {
-  final titleBase = event.title.trim().isEmpty ? 'Pizza Night' : event.title.trim();
-  final formTitle = dateLabel.isNotEmpty ? '$titleBase — $dateLabel' : titleBase;
-  final choices = resolveFormToppings(toppings);
-
-  final lines = [
-    formTitle,
-    if (event.location.trim().isNotEmpty) 'Where: ${event.location.trim()}',
-    if (event.note.trim().isNotEmpty) event.note.trim(),
-    '',
-    '1. Your name (Short answer, Required)',
-    '2. Are you coming? (Multiple choice, Required)',
-    '   - Yes, count me in!',
-    '   - Sorry, can\'t make it',
-    '3. How many are you? (Dropdown 1–10)',
-    '4. Which toppings would you like? (Checkboxes + Other)',
-    for (final c in choices) '   - $c',
-    '5. Comments / allergies / requests (Paragraph)',
-  ];
-  return lines.join('\n');
 }
 
 String buildEventInviteText({

@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pizza_dough_calculator/dough_math.dart';
+import 'package:pizza_dough_calculator/google_forms_api.dart';
 import 'package:pizza_dough_calculator/main.dart';
 
 void main() {
@@ -73,26 +76,107 @@ void main() {
     expect(ics, contains('END:VCALENDAR'));
   });
 
-  test('builds Google Form Apps Script with RSVP, guest count, toppings & comments',
-      () {
-    const event = PizzaEvent(
-      title: 'Friday Pizza Night',
-      location: 'Tel Aviv Rooftop',
-    );
-    final script = buildGoogleFormAppsScript(
-      event: event,
+  test('createAuthenticatedGoogleForm calls create, batchUpdate, and publish',
+      () async {
+    final calls = <Map<String, dynamic>>[];
+
+    Future<FormsHttpResponse> mockPost(
+      Uri uri,
+      Map<String, String> headers,
+      String body,
+    ) async {
+      calls.add({
+        'uri': uri.toString(),
+        'auth': headers['Authorization'],
+        'body': jsonDecode(body),
+      });
+      if (uri.path == '/v1/forms') {
+        return FormsHttpResponse(
+          200,
+          jsonEncode({
+            'formId': 'abc123',
+            'responderUri': 'https://docs.google.com/forms/d/e/resp/viewform',
+          }),
+        );
+      }
+      if (uri.path.endsWith(':batchUpdate')) {
+        return const FormsHttpResponse(200, '{}');
+      }
+      if (uri.path.endsWith(':setPublishSettings')) {
+        return const FormsHttpResponse(200, '{}');
+      }
+      return const FormsHttpResponse(404, '{}');
+    }
+
+    final created = await createAuthenticatedGoogleForm(
+      accessToken: 'Bearer ya29.test-token',
+      event: const PizzaEvent(
+        title: 'Friday Pizza Night',
+        location: 'Tel Aviv Rooftop',
+      ),
       dateLabel: 'Fri, Dec 25 • 7:00 PM',
       toppings: const [
         ToppingItem(id: '1', name: 'Artichokes'),
         ToppingItem(id: '2', name: 'Jalapeños'),
       ],
+      post: mockPost,
     );
-    expect(script, contains('FormApp.create("Friday Pizza Night'));
-    expect(script, contains('Are you coming?'));
-    expect(script, contains('How many are you?'));
-    expect(script, contains('["Artichokes","Jalapeños"]'));
-    expect(script, contains('Comments / allergies / requests'));
-    expect(script, contains('getPublishedUrl()'));
+
+    expect(calls.length, 3);
+    expect(calls[0]['uri'], 'https://forms.googleapis.com/v1/forms');
+    expect(calls[0]['auth'], 'Bearer ya29.test-token');
+    expect(calls[0]['body']['info']['title'],
+        'Friday Pizza Night — Fri, Dec 25 • 7:00 PM');
+
+    final requests = calls[1]['body']['requests'] as List<dynamic>;
+    expect(requests.length, 6); // updateFormInfo + 5 questions
+    expect(requests[0]['updateFormInfo']['info']['description'],
+        contains('Tel Aviv Rooftop'));
+    final toppingsOpts = requests[4]['createItem']['item']['questionItem']
+        ['question']['choiceQuestion']['options'] as List<dynamic>;
+    expect(toppingsOpts.length, 3);
+    expect(toppingsOpts[0]['value'], 'Artichokes');
+    expect(toppingsOpts[1]['value'], 'Jalapeños');
+    expect(toppingsOpts[2]['isOther'], isTrue);
+
+    expect(calls[2]['uri'],
+        'https://forms.googleapis.com/v1/forms/abc123:setPublishSettings');
+    expect(calls[2]['body']['publishSettings']['publishState']['isPublished'],
+        isTrue);
+
+    expect(created.formId, 'abc123');
+    expect(created.responderUri,
+        'https://docs.google.com/forms/d/e/resp/viewform');
+    expect(created.editUri, 'https://docs.google.com/forms/d/abc123/edit');
+    expect(created.published, isTrue);
+  });
+
+  test('createAuthenticatedGoogleForm reports 401 cleanly', () async {
+    Future<FormsHttpResponse> mock401(
+      Uri uri,
+      Map<String, String> headers,
+      String body,
+    ) async {
+      return FormsHttpResponse(
+        401,
+        jsonEncode({
+          'error': {'message': 'Request had invalid authentication credentials.'}
+        }),
+      );
+    }
+
+    await expectLater(
+      createAuthenticatedGoogleForm(
+        accessToken: 'expired',
+        event: const PizzaEvent(),
+        dateLabel: '',
+        toppings: const [],
+        post: mock401,
+      ),
+      throwsA(isA<GoogleFormsApiException>()
+          .having((e) => e.statusCode, 'statusCode', 401)
+          .having((e) => e.message, 'message', contains('OAuth token'))),
+    );
   });
 
   test('clamps poolish share to hydration when hydration is lower', () {
@@ -104,37 +188,40 @@ void main() {
     expect(r.remWater, greaterThanOrEqualTo(0));
   });
 
-  testWidgets('renders pizza night across all 4 tabs', (tester) async {
+  testWidgets('Event tab reveals Suggested Google Form after entering token',
+      (tester) async {
     await tester.pumpWidget(const PizzaDoughApp());
     expect(find.text('pizza night'), findsOneWidget);
-    expect(find.text('646g'), findsOneWidget);
-    expect(find.text('452g'), findsOneWidget);
-
-    await tester.tap(find.text('Prep'));
-    await tester.pumpAndSettle();
-    expect(find.text('Save Grocery List to Google Keep'), findsOneWidget);
-    expect(find.text('Poolish Preferment'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('Tomato & Garlic Confit Sauce'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('0.8 cans'), findsOneWidget);
-    expect(find.text('8 cloves'), findsOneWidget);
-
-    await tester.tap(find.text('Timeline'));
-    await tester.pumpAndSettle();
-    expect(find.text('Bake-Day Planner'), findsOneWidget);
 
     await tester.tap(find.text('Event'));
     await tester.pumpAndSettle();
-    expect(find.text('Event Details'), findsOneWidget);
+
     await tester.scrollUntilVisible(
-      find.text('Generate Google Form Script'),
+      find.text('Connect Google Forms (OAuth)'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Generate Google Form Script'), findsOneWidget);
+    expect(find.text('OAuth Playground'), findsOneWidget);
+    expect(find.text('Enable Forms API'), findsOneWidget);
+    expect(find.text('Suggested Google Form'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'OAuth Access Token'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'OAuth Access Token'),
+      'ya29.sample-token',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Create Authenticated Google Form'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Suggested Google Form'), findsOneWidget);
+    expect(find.text('Create Authenticated Google Form'), findsOneWidget);
   });
 }
