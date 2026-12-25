@@ -344,4 +344,141 @@ void main() {
     );
     expect(find.text('Form Results & RSVPs'), findsOneWidget);
   });
+
+  test('Same-Day default calculation includes oil and sugar and zero poolish', () {
+    final cfg = DoughConfig.forType(DoughType.sameDay, const DoughConfig());
+    expect(cfg.doughType, DoughType.sameDay);
+    expect(cfg.hydration, 70.0);
+    expect(cfg.saltPct, 2.75);
+    expect(cfg.yeastPct, 0.60);
+    expect(cfg.oilPct, 2.0);
+    expect(cfg.sugarPct, 1.0);
+    expect(cfg.sameDayHours, 6);
+
+    final r = DoughResult.calculate(cfg);
+    // 4 * 280 = 1120g total dough; denom = 1.7635 -> flour ≈ 635g
+    expect(r.totalFlour, 635);
+    expect(r.totalWater, 445);
+    expect(r.salt, 17);
+    expect(r.yeast, 3.8);
+    expect(r.oil, 13);
+    expect(r.sugar, 6);
+    expect(
+      r.totalFlour + r.totalWater + r.salt + r.yeast + r.oil + r.sugar,
+      closeTo(1119.8, 0.2),
+    );
+    expect(r.poolishFlour, 0);
+    expect(r.poolishWater, 0);
+    expect(r.poolishTotal, 0);
+  });
+
+  test('DoughConfig.forType preserves shared settings and resets percentages', () {
+    final bakeTime = DateTime(2026, 12, 26, 19, 30);
+    final customPoolish = DoughConfig(
+      doughType: DoughType.poolish,
+      balls: 6,
+      ballWeight: 300,
+      cheesePerBallG: 120,
+      hydration: 75,
+      saltPct: 3.0,
+      yeastPct: 0.4,
+      poolishPct: 30,
+      targetBakeTime: bakeTime,
+    );
+
+    final sd = DoughConfig.forType(DoughType.sameDay, customPoolish);
+    expect(sd.doughType, DoughType.sameDay);
+    expect(sd.balls, 6);
+    expect(sd.ballWeight, 300);
+    expect(sd.cheesePerBallG, 120);
+    expect(sd.targetBakeTime, bakeTime);
+    expect(sd.hydration, 70.0);
+    expect(sd.saltPct, 2.75);
+    expect(sd.yeastPct, 0.60);
+    expect(sd.oilPct, 2.0);
+    expect(sd.sugarPct, 1.0);
+    expect(sd.poolishPct, 0.0);
+
+    final backToPoolish = DoughConfig.forType(DoughType.poolish, sd);
+    expect(backToPoolish.doughType, DoughType.poolish);
+    expect(backToPoolish.balls, 6);
+    expect(backToPoolish.ballWeight, 300);
+    expect(backToPoolish.cheesePerBallG, 120);
+    expect(backToPoolish.targetBakeTime, bakeTime);
+    expect(backToPoolish.hydration, 70.0);
+    expect(backToPoolish.saltPct, 2.75);
+    expect(backToPoolish.yeastPct, 0.59);
+    expect(backToPoolish.poolishPct, 25.0);
+    expect(backToPoolish.oilPct, 0.0);
+    expect(backToPoolish.sugarPct, 0.0);
+  });
+
+  test('buildCalendarReminders returns 4 Same-Day events matching 4h/6h/8h', () {
+    final bake = DateTime(2026, 12, 26, 20, 0);
+    for (final hours in [4, 6, 8]) {
+      final cfg = DoughConfig.forType(DoughType.sameDay, const DoughConfig())
+          .copyWith(sameDayHours: hours, targetBakeTime: bake);
+      final r = DoughResult.calculate(cfg);
+      final reminders = buildCalendarReminders(cfg, r);
+      expect(reminders.length, 4);
+      expect(reminders.first.start, bake.subtract(Duration(hours: hours)));
+      expect(reminders.last.start, bake);
+      expect(reminders.every((e) => e.uid.contains('pizza-night-sd-')), isTrue);
+    }
+
+    final poolishCfg = const DoughConfig().copyWith(targetBakeTime: bake);
+    final poolishRes = DoughResult.calculate(poolishCfg);
+    expect(buildCalendarReminders(poolishCfg, poolishRes).length, 5);
+  });
+
+  test('share and grocery exports include oil/sugar only in Same-Day mode', () {
+    const poolishCfg = DoughConfig();
+    final poolishRes = DoughResult.calculate(poolishCfg);
+    final poolishShare = buildRecipeShareText(poolishCfg, poolishRes);
+    final poolishGrocery =
+        buildGroceryListText(poolishCfg, poolishRes, toppings: const []);
+    expect(poolishShare, contains('SLOW POOLISH DOUGH'));
+    expect(poolishShare, isNot(contains('Olive Oil')));
+    expect(poolishShare, isNot(contains('Honey / Sugar')));
+    expect(poolishGrocery, isNot(contains('Olive oil')));
+    expect(poolishGrocery, isNot(contains('Honey / sugar')));
+
+    final sdCfg = DoughConfig.forType(DoughType.sameDay, poolishCfg);
+    final sdRes = DoughResult.calculate(sdCfg);
+    final sdShare = buildRecipeShareText(sdCfg, sdRes);
+    final sdGrocery = buildGroceryListText(sdCfg, sdRes, toppings: const []);
+    expect(sdShare, contains('FAST SAME-DAY DOUGH'));
+    expect(sdShare, contains('Olive Oil'));
+    expect(sdShare, contains('Honey / Sugar'));
+    expect(sdGrocery, contains('Olive oil'));
+    expect(sdGrocery, contains('Honey / sugar'));
+  });
+
+  testWidgets('switching to Fast Same-Day updates Scale, Prep, and Timeline tabs',
+      (tester) async {
+    await tester.pumpWidget(const PizzaDoughApp());
+
+    // Switch to Fast Same-Day on Scale tab
+    expect(find.text('Slow Poolish'), findsOneWidget);
+    expect(find.text('Fast Same-Day'), findsOneWidget);
+    await tester.tap(find.text('Fast Same-Day'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Olive Oil'), findsWidgets);
+    expect(find.text('Honey / Sugar'), findsWidgets);
+
+    // Check Prep tab
+    await tester.tap(find.text('Prep'));
+    await tester.pumpAndSettle();
+    expect(find.text('Same-Day Dough Mix'), findsOneWidget);
+
+    // Check Timeline tab
+    await tester.tap(find.text('Timeline'));
+    await tester.pumpAndSettle();
+    expect(find.text('Same-Day Planner'), findsOneWidget);
+    expect(find.text('4h'), findsOneWidget);
+    expect(find.text('6h'), findsOneWidget);
+    expect(find.text('8h'), findsOneWidget);
+    expect(find.text('Set target bake date & time'), findsOneWidget);
+  });
 }

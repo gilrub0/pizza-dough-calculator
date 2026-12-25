@@ -2,6 +2,50 @@ import 'dart:math' as math;
 
 enum ScaleMode { balls, flour }
 
+enum DoughType { poolish, sameDay }
+
+class SameDaySchedule {
+  final int totalHours;
+  final int bulkMinutes;
+  final int ballProofMinutes;
+
+  const SameDaySchedule({
+    required this.totalHours,
+    required this.bulkMinutes,
+    required this.ballProofMinutes,
+  });
+
+  factory SameDaySchedule.forHours(int hours) {
+    final safe = switch (hours) {
+      4 => 4,
+      8 => 8,
+      _ => 6,
+    };
+    final ballProofMinutes = switch (safe) {
+      4 => 120,
+      8 => 240,
+      _ => 180,
+    };
+    // 30 minutes active mix/knead + warm bulk + balled proof = totalHours
+    final bulkMinutes = safe * 60 - 30 - ballProofMinutes;
+    return SameDaySchedule(
+      totalHours: safe,
+      bulkMinutes: bulkMinutes,
+      ballProofMinutes: ballProofMinutes,
+    );
+  }
+
+  String get bulkLabel {
+    final h = bulkMinutes ~/ 60;
+    final m = bulkMinutes % 60;
+    if (m == 0) return '${h}h';
+    if (m == 30) return '$h.5h';
+    return '${h}h ${m}m';
+  }
+
+  String get ballProofLabel => '${ballProofMinutes ~/ 60}h';
+}
+
 class ToppingItem {
   final String id;
   final String name;
@@ -115,6 +159,7 @@ class PizzaEvent {
 }
 
 class DoughConfig {
+  final DoughType doughType;
   final ScaleMode mode;
   final int balls;
   final double ballWeight;
@@ -123,13 +168,17 @@ class DoughConfig {
   final double saltPct;
   final double yeastPct;
   final double poolishPct;
+  final double oilPct;
+  final double sugarPct;
   final int coldBulkDays;
+  final int sameDayHours;
   final bool highPrecision; // false = 1g (0.1g for <5g), true = 0.1g
   final int cheesePerBallG;
   final int? manualBatches;
   final DateTime? targetBakeTime;
 
   const DoughConfig({
+    this.doughType = DoughType.poolish,
     this.mode = ScaleMode.balls,
     this.balls = 4,
     this.ballWeight = 280.0,
@@ -138,7 +187,10 @@ class DoughConfig {
     this.saltPct = 2.75,
     this.yeastPct = 0.59,
     this.poolishPct = 25.0,
+    this.oilPct = 0.0,
+    this.sugarPct = 0.0,
     this.coldBulkDays = 4,
+    this.sameDayHours = 6,
     this.highPrecision = false,
     this.cheesePerBallG = 100,
     this.manualBatches,
@@ -147,7 +199,52 @@ class DoughConfig {
 
   static const double recipeYeastPct = (16.0 / 2720.0) * 100.0;
 
+  /// Returns a config with default percentages for [type] while preserving
+  /// the user's shared settings (ball count, ball weight, precision, cheese,
+  /// and target bake time).
+  factory DoughConfig.forType(DoughType type, DoughConfig current) {
+    if (type == DoughType.sameDay) {
+      return DoughConfig(
+        doughType: DoughType.sameDay,
+        mode: current.mode,
+        balls: current.balls,
+        ballWeight: current.ballWeight,
+        totalFlourInput: current.totalFlourInput,
+        hydration: 70.0,
+        saltPct: 2.75,
+        yeastPct: 0.60,
+        poolishPct: 0.0,
+        oilPct: 2.0,
+        sugarPct: 1.0,
+        coldBulkDays: current.coldBulkDays,
+        sameDayHours: 6,
+        highPrecision: current.highPrecision,
+        cheesePerBallG: current.cheesePerBallG,
+        targetBakeTime: current.targetBakeTime,
+      );
+    }
+    return DoughConfig(
+      doughType: DoughType.poolish,
+      mode: current.mode,
+      balls: current.balls,
+      ballWeight: current.ballWeight,
+      totalFlourInput: current.totalFlourInput,
+      hydration: 70.0,
+      saltPct: 2.75,
+      yeastPct: 0.59,
+      poolishPct: 25.0,
+      oilPct: 0.0,
+      sugarPct: 0.0,
+      coldBulkDays: 4,
+      sameDayHours: current.sameDayHours,
+      highPrecision: current.highPrecision,
+      cheesePerBallG: current.cheesePerBallG,
+      targetBakeTime: current.targetBakeTime,
+    );
+  }
+
   DoughConfig copyWith({
+    DoughType? doughType,
     ScaleMode? mode,
     int? balls,
     double? ballWeight,
@@ -156,7 +253,10 @@ class DoughConfig {
     double? saltPct,
     double? yeastPct,
     double? poolishPct,
+    double? oilPct,
+    double? sugarPct,
     int? coldBulkDays,
+    int? sameDayHours,
     bool? highPrecision,
     int? cheesePerBallG,
     int? manualBatches,
@@ -165,6 +265,7 @@ class DoughConfig {
     bool clearTargetBakeTime = false,
   }) {
     return DoughConfig(
+      doughType: doughType ?? this.doughType,
       mode: mode ?? this.mode,
       balls: balls ?? this.balls,
       ballWeight: ballWeight ?? this.ballWeight,
@@ -173,7 +274,10 @@ class DoughConfig {
       saltPct: saltPct ?? this.saltPct,
       yeastPct: yeastPct ?? this.yeastPct,
       poolishPct: poolishPct ?? this.poolishPct,
+      oilPct: oilPct ?? this.oilPct,
+      sugarPct: sugarPct ?? this.sugarPct,
       coldBulkDays: coldBulkDays ?? this.coldBulkDays,
+      sameDayHours: sameDayHours ?? this.sameDayHours,
       highPrecision: highPrecision ?? this.highPrecision,
       cheesePerBallG: cheesePerBallG ?? this.cheesePerBallG,
       manualBatches:
@@ -185,12 +289,15 @@ class DoughConfig {
 }
 
 class DoughResult {
+  final DoughType doughType;
   final double totalFlour;
   final double totalWater;
   final double salt;
   final double saltMin;
   final double saltMax;
   final double yeast;
+  final double oil;
+  final double sugar;
   final double poolishFlour;
   final double poolishWater;
   final double poolishTotal;
@@ -201,6 +308,8 @@ class DoughResult {
   final double ballWeight;
   final double yeastPct;
   final double poolishPct;
+  final double oilPct;
+  final double sugarPct;
   final double maxPoolishPct;
   final bool poolishClamped;
   final int recommendedBatches;
@@ -211,12 +320,15 @@ class DoughResult {
   final int totalCheeseG;
 
   const DoughResult({
+    required this.doughType,
     required this.totalFlour,
     required this.totalWater,
     required this.salt,
     required this.saltMin,
     required this.saltMax,
     required this.yeast,
+    required this.oil,
+    required this.sugar,
     required this.poolishFlour,
     required this.poolishWater,
     required this.poolishTotal,
@@ -227,6 +339,8 @@ class DoughResult {
     required this.ballWeight,
     required this.yeastPct,
     required this.poolishPct,
+    required this.oilPct,
+    required this.sugarPct,
     required this.maxPoolishPct,
     required this.poolishClamped,
     required this.recommendedBatches,
@@ -238,18 +352,26 @@ class DoughResult {
   });
 
   static DoughResult calculate(DoughConfig cfg) {
-    final yeastPctExact = (cfg.yeastPct - 0.59).abs() < 0.005
-        ? DoughConfig.recipeYeastPct
-        : cfg.yeastPct;
+    final isPoolish = cfg.doughType == DoughType.poolish;
+    final yeastPctExact =
+        isPoolish && (cfg.yeastPct - 0.59).abs() < 0.005
+            ? DoughConfig.recipeYeastPct
+            : cfg.yeastPct;
+
+    final effectiveOilPct = isPoolish ? 0.0 : math.max(0.0, cfg.oilPct);
+    final effectiveSugarPct = isPoolish ? 0.0 : math.max(0.0, cfg.sugarPct);
 
     final maxPoolish = math.min(50.0, cfg.hydration);
-    final clamped = cfg.poolishPct > maxPoolish;
-    final effectivePoolishPct = math.min(cfg.poolishPct, maxPoolish);
+    final clamped = isPoolish && cfg.poolishPct > maxPoolish;
+    final effectivePoolishPct =
+        isPoolish ? math.min(cfg.poolishPct, maxPoolish) : 0.0;
 
     final denom = 1.0 +
         cfg.hydration / 100.0 +
         cfg.saltPct / 100.0 +
-        yeastPctExact / 100.0;
+        yeastPctExact / 100.0 +
+        effectiveOilPct / 100.0 +
+        effectiveSugarPct / 100.0;
 
     final double rawFlour;
     final double rawTotal;
@@ -269,32 +391,48 @@ class DoughResult {
     final rawWater = rawFlour * (cfg.hydration / 100.0);
     final rawYeast = rawFlour * (yeastPctExact / 100.0);
     final rawSalt = rawFlour * (cfg.saltPct / 100.0);
+    final rawOil = rawFlour * (effectiveOilPct / 100.0);
+    final rawSugar = rawFlour * (effectiveSugarPct / 100.0);
     final saltMin = rawFlour * 0.025;
     final saltMax = rawFlour * 0.030;
 
-    final rawPoolishFlour = rawFlour * (effectivePoolishPct / 100.0);
+    final rawPoolishFlour =
+        isPoolish ? rawFlour * (effectivePoolishPct / 100.0) : 0.0;
     final useInt = !cfg.highPrecision;
 
     final dispTotalFlour = useInt ? rawFlour.roundToDouble() : rawFlour;
     final dispTotalWater = useInt ? rawWater.roundToDouble() : rawWater;
     final dispSalt = useInt ? rawSalt.roundToDouble() : rawSalt;
+    final dispOil = isPoolish
+        ? 0.0
+        : (useInt ? rawOil.roundToDouble() : rawOil);
+    final dispSugar = isPoolish
+        ? 0.0
+        : (useInt ? rawSugar.roundToDouble() : rawSugar);
     final dispYeast = useInt
         ? (rawYeast < 5.0
             ? (rawYeast * 10.0).roundToDouble() / 10.0
             : rawYeast.roundToDouble())
         : rawYeast;
-    final dispPoolishFlour =
-        useInt ? rawPoolishFlour.roundToDouble() : rawPoolishFlour;
+    final dispPoolishFlour = isPoolish
+        ? (useInt ? rawPoolishFlour.roundToDouble() : rawPoolishFlour)
+        : 0.0;
     final dispPoolishWater = dispPoolishFlour;
     final dispRemFlour = math.max(0.0, dispTotalFlour - dispPoolishFlour);
     final dispRemWater = math.max(0.0, dispTotalWater - dispPoolishWater);
-    final dispPoolishTotal = dispPoolishFlour + dispPoolishWater + dispYeast;
-    final dispTotalDough =
-        dispTotalFlour + dispTotalWater + dispSalt + dispYeast;
+    final dispPoolishTotal =
+        isPoolish ? dispPoolishFlour + dispPoolishWater + dispYeast : 0.0;
+    final dispTotalDough = dispTotalFlour +
+        dispTotalWater +
+        dispSalt +
+        dispYeast +
+        dispOil +
+        dispSugar;
 
     final recBatches = rawTotal > 2200.0 ? (rawTotal / 2000.0).ceil() : 1;
-    final containerLiters =
-        math.max(0.5, ((dispPoolishTotal * 2.7) / 500.0).ceil() * 0.5);
+    final containerLiters = isPoolish
+        ? math.max(0.5, ((dispPoolishTotal * 2.7) / 500.0).ceil() * 0.5)
+        : 0.0;
 
     // Sauce: 1 Mutti Polpa can and 10 garlic confit cloves per 5 dough balls
     final muttiExact = exactBalls / 5.0;
@@ -303,12 +441,15 @@ class DoughResult {
     final totalCheese = (exactBalls * cfg.cheesePerBallG).round();
 
     return DoughResult(
+      doughType: cfg.doughType,
       totalFlour: dispTotalFlour,
       totalWater: dispTotalWater,
       salt: dispSalt,
       saltMin: saltMin,
       saltMax: saltMax,
       yeast: dispYeast,
+      oil: dispOil,
+      sugar: dispSugar,
       poolishFlour: dispPoolishFlour,
       poolishWater: dispPoolishWater,
       poolishTotal: dispPoolishTotal,
@@ -319,6 +460,8 @@ class DoughResult {
       ballWeight: ballWeight,
       yeastPct: yeastPctExact,
       poolishPct: effectivePoolishPct,
+      oilPct: effectiveOilPct,
+      sugarPct: effectiveSugarPct,
       maxPoolishPct: maxPoolish,
       poolishClamped: clamped,
       recommendedBatches: recBatches,
@@ -355,12 +498,60 @@ List<CalendarReminder> buildCalendarReminders(
   if (bake == null) return const [];
 
   final hp = cfg.highPrecision;
-  final bulkHours = cfg.coldBulkDays * 24;
   final stamp = bake.millisecondsSinceEpoch;
   final ballsText = cfg.mode == ScaleMode.balls
       ? '${r.exactBalls.round()} balls'
       : '${fmtNumber(r.exactBalls, decimals: 1)} balls';
 
+  if (cfg.doughType == DoughType.sameDay) {
+    final sched = SameDaySchedule.forHours(cfg.sameDayHours);
+    final mixStart = bake.subtract(Duration(hours: sched.totalHours));
+    final bulkStart = mixStart.add(const Duration(minutes: 30));
+    final ballStart = bake.subtract(Duration(minutes: sched.ballProofMinutes));
+
+    final oilPart =
+        r.oil > 0 ? ', ${fmtSmallGrams(r.oil, highPrecision: hp)} olive oil' : '';
+    final sugarPart = r.sugar > 0
+        ? ', ${fmtSmallGrams(r.sugar, highPrecision: hp)} honey/sugar'
+        : '';
+
+    return [
+      CalendarReminder(
+        uid: 'pizza-night-sd-$stamp-1@pizzanight.app',
+        title: 'pizza night: Mix & Knead Same-Day Dough ($ballsText)',
+        description:
+            'Dissolve ${fmtSmallGrams(r.yeast, highPrecision: hp)} yeast$sugarPart in ${fmtGrams(r.totalWater, highPrecision: hp)} water. Add ${fmtGrams(r.totalFlour, highPrecision: hp)} flour, ${fmtSmallGrams(r.salt, highPrecision: hp)} salt$oilPart. Knead until smooth (~${fmtGrams(r.totalDough)} total).',
+        start: mixStart,
+        end: bulkStart,
+      ),
+      CalendarReminder(
+        uid: 'pizza-night-sd-$stamp-2@pizzanight.app',
+        title: 'pizza night: Warm Bulk Rise (${sched.bulkLabel})',
+        description:
+            'Cover in a lightly oiled bowl at room temperature for ${sched.bulkLabel} until puffy and nearly doubled.',
+        start: bulkStart,
+        end: ballStart,
+      ),
+      CalendarReminder(
+        uid: 'pizza-night-sd-$stamp-3@pizzanight.app',
+        title: 'pizza night: Portion, Ball & Sauce ($ballsText)',
+        description:
+            'Divide into $ballsText (~${fmtGrams(r.ballWeight)} each). Shape into tight balls and proof ${sched.ballProofLabel} covered at room temp. Blend sauce: ${fmtMuttiCans(r.muttiCansExact)} Mutti Polpa + ${r.garlicCloves} garlic confit cloves + spices.',
+        start: ballStart,
+        end: ballStart.add(const Duration(minutes: 30)),
+      ),
+      CalendarReminder(
+        uid: 'pizza-night-sd-$stamp-4@pizzanight.app',
+        title: 'pizza night: Bake Time! ($ballsText)',
+        description:
+            'Preheat oven to max temp. Stretch, top with sauce, ${r.totalCheeseG}g cheese, and toppings. Bake!',
+        start: bake,
+        end: bake.add(const Duration(hours: 1)),
+      ),
+    ];
+  }
+
+  final bulkHours = cfg.coldBulkDays * 24;
   return [
     CalendarReminder(
       uid: 'pizza-night-$stamp-1@pizzanight.app',
@@ -530,12 +721,15 @@ String buildRecipeShareText(
   List<ToppingItem> toppings = const [],
 }) {
   final hp = cfg.highPrecision;
+  final isSameDay = cfg.doughType == DoughType.sameDay;
   final yieldStr = cfg.mode == ScaleMode.balls
       ? '${r.exactBalls.round()} dough balls (~${fmtGrams(r.ballWeight)} each)'
       : '~${fmtNumber(r.exactBalls, decimals: 1)} dough balls (~${fmtGrams(r.ballWeight)} each)';
 
-  final lines = [
-    'PIZZA NIGHT — POOLISH PIZZA DOUGH',
+  final lines = <String>[
+    isSameDay
+        ? 'PIZZA NIGHT — FAST SAME-DAY DOUGH'
+        : 'PIZZA NIGHT — SLOW POOLISH DOUGH',
     'Yield: $yieldStr | ${fmtPct(cfg.hydration)} hydration | ~${fmtGrams(r.totalDough)} total',
     '',
     'TOTALS',
@@ -543,20 +737,41 @@ String buildRecipeShareText(
     '- Water: ${fmtGrams(r.totalWater, highPrecision: hp)} (${fmtPct(cfg.hydration)})',
     '- Yeast (Instant/Dry): ${fmtSmallGrams(r.yeast, highPrecision: hp)} (${fmtPct(r.yeastPct, decimals: 2)})',
     '- Salt: ${fmtSmallGrams(r.salt, highPrecision: hp)} (${fmtPct(cfg.saltPct, decimals: 2)})',
-    '',
-    'DAY 1 — POOLISH PREFERMENT (${fmtGrams(r.poolishTotal, highPrecision: hp)} total)',
-    '- Flour: ${fmtGrams(r.poolishFlour, highPrecision: hp)}',
-    '- Water: ${fmtGrams(r.poolishWater, highPrecision: hp)}',
-    '- Yeast: ${fmtSmallGrams(r.yeast, highPrecision: hp)}',
-    '-> Mix smooth, 1h room temp, then 24h in fridge.',
-    '',
-    'DAY 2 — MAIN DOUGH MIX',
-    '- Active Poolish: ${fmtGrams(r.poolishTotal, highPrecision: hp)}',
-    '- Remaining Water: ${fmtGrams(r.remWater, highPrecision: hp)}',
-    '- Remaining Flour: ${fmtGrams(r.remFlour, highPrecision: hp)}',
-    '- Salt: ${fmtSmallGrams(r.salt, highPrecision: hp)} (range ${fmtGrams(r.saltMin)}–${fmtGrams(r.saltMax)})',
-    '-> Dissolve poolish in water, add flour, autolyse 20–30m, add salt, knead smooth.',
-    '-> Cold bulk ferment ${cfg.coldBulkDays} days, portion & ball, proof 2–4h at room temp, bake hot.',
+    if (r.oil > 0)
+      '- Olive Oil: ${fmtSmallGrams(r.oil, highPrecision: hp)} (${fmtPct(r.oilPct, decimals: 1)})',
+    if (r.sugar > 0)
+      '- Honey / Sugar: ${fmtSmallGrams(r.sugar, highPrecision: hp)} (${fmtPct(r.sugarPct, decimals: 1)})',
+  ];
+
+  if (isSameDay) {
+    final sched = SameDaySchedule.forHours(cfg.sameDayHours);
+    lines.addAll([
+      '',
+      'SAME-DAY METHOD (${sched.totalHours}h total)',
+      '-> Dissolve yeast${r.sugar > 0 ? ' and honey/sugar' : ''} in water.',
+      '-> Add flour, salt${r.oil > 0 ? ', and olive oil' : ''}. Knead smooth (~${fmtGrams(r.totalDough)}).',
+      '-> Warm bulk rise ${sched.bulkLabel}, portion & ball, proof ${sched.ballProofLabel} at room temp, bake hot.',
+    ]);
+  } else {
+    lines.addAll([
+      '',
+      'DAY 1 — POOLISH PREFERMENT (${fmtGrams(r.poolishTotal, highPrecision: hp)} total)',
+      '- Flour: ${fmtGrams(r.poolishFlour, highPrecision: hp)}',
+      '- Water: ${fmtGrams(r.poolishWater, highPrecision: hp)}',
+      '- Yeast: ${fmtSmallGrams(r.yeast, highPrecision: hp)}',
+      '-> Mix smooth, 1h room temp, then 24h in fridge.',
+      '',
+      'DAY 2 — MAIN DOUGH MIX',
+      '- Active Poolish: ${fmtGrams(r.poolishTotal, highPrecision: hp)}',
+      '- Remaining Water: ${fmtGrams(r.remWater, highPrecision: hp)}',
+      '- Remaining Flour: ${fmtGrams(r.remFlour, highPrecision: hp)}',
+      '- Salt: ${fmtSmallGrams(r.salt, highPrecision: hp)} (range ${fmtGrams(r.saltMin)}–${fmtGrams(r.saltMax)})',
+      '-> Dissolve poolish in water, add flour, autolyse 20–30m, add salt, knead smooth.',
+      '-> Cold bulk ferment ${cfg.coldBulkDays} days, portion & ball, proof 2–4h at room temp, bake hot.',
+    ]);
+  }
+
+  lines.addAll([
     '',
     'SAUCE (blended with spices using a stick blender)',
     '- Mutti Polpa: ${fmtMuttiCans(r.muttiCansExact)} (buy ${r.muttiCansToBuy} ${r.muttiCansToBuy == 1 ? 'can' : 'cans'})',
@@ -565,7 +780,7 @@ String buildRecipeShareText(
     '',
     'CHEESE',
     '- Mozzarella / Cheese: ${r.totalCheeseG}g (${cfg.cheesePerBallG}g/ball)',
-  ];
+  ]);
 
   final activeToppings = toppings.where((t) => t.name.trim().isNotEmpty).toList();
   if (activeToppings.isNotEmpty) {
@@ -591,10 +806,13 @@ String buildGroceryListText(
       : '';
 
   final lines = [
-    'Dough:',
+    'Dough (${cfg.doughType == DoughType.sameDay ? 'Same-Day' : 'Slow Poolish'}):',
     '☐ High-protein flour (tipo 00 or bread): ${fmtGrams(r.totalFlour, highPrecision: hp)}',
     '☐ Instant / dry yeast: ${fmtSmallGrams(r.yeast, highPrecision: hp)}',
     '☐ Salt: ${fmtSmallGrams(r.salt, highPrecision: hp)}',
+    if (r.oil > 0) '☐ Olive oil: ${fmtSmallGrams(r.oil, highPrecision: hp)}',
+    if (r.sugar > 0)
+      '☐ Honey / sugar: ${fmtSmallGrams(r.sugar, highPrecision: hp)}',
     '',
     'Sauce:',
     '☐ Mutti Polpa: ${r.muttiCansToBuy} $buyUnit$neededCanNote',

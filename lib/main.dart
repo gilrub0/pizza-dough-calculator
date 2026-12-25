@@ -82,6 +82,8 @@ class DoughPalette {
   final Color poolishWater;
   final Color salt;
   final Color yeast;
+  final Color oliveOil;
+  final Color sugar;
   final Color poolishHeader;
   final Color mainHeader;
   final Color sauceHeader;
@@ -99,6 +101,8 @@ class DoughPalette {
     required this.poolishWater,
     required this.salt,
     required this.yeast,
+    required this.oliveOil,
+    required this.sugar,
     required this.poolishHeader,
     required this.mainHeader,
     required this.sauceHeader,
@@ -120,6 +124,8 @@ class DoughPalette {
         poolishWater: Color(0xFF78BDD8),
         salt: Color(0xFFB5A49B),
         yeast: Color(0xFFE07A5F),
+        oliveOil: Color(0xFF9FB85C),
+        sugar: Color(0xFFE5B46B),
         poolishHeader: Color(0xFF6B8E60),
         mainHeader: Color(0xFFC86442),
         sauceHeader: Color(0xFFD14B3A),
@@ -138,6 +144,8 @@ class DoughPalette {
       poolishWater: Color(0xFF6AA6BF),
       salt: Color(0xFF7B6F67),
       yeast: Color(0xFFB94A2C),
+      oliveOil: Color(0xFF78923A),
+      sugar: Color(0xFFC98B2E),
       poolishHeader: Color(0xFF566B4F),
       mainHeader: Color(0xFFB94A2C),
       sauceHeader: Color(0xFFB8332A),
@@ -390,19 +398,37 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     }
   }
 
+  void _setDoughType(DoughType type) {
+    if (_cfg.doughType == type) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _cfg = DoughConfig.forType(type, _cfg);
+      _checkedItems.removeWhere(
+        (id) => id.startsWith('p_') || id.startsWith('m_') || id.startsWith('sd_'),
+      );
+    });
+  }
+
   void _resetAll() {
     HapticFeedback.lightImpact();
+    final activeType = _cfg.doughType;
     setState(() {
-      _cfg = const DoughConfig();
+      _cfg = DoughConfig.forType(
+        activeType,
+        const DoughConfig(balls: 4, ballWeight: 280.0),
+      );
       _checkedItems.clear();
     });
     _ballsCtrl.text = '4';
     _flourCtrl.text = '2720';
     _weightCtrl.text = '280';
+    final msg = activeType == DoughType.sameDay
+        ? 'Reset to default Same-Day (4 × 280g, 2% oil, 1% honey)'
+        : 'Reset to default Poolish (4 × 280g, 25% poolish)';
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Reset to default (4 × 280g, 25% poolish)'),
-        duration: Duration(seconds: 2),
+      SnackBar(
+        content: Text(msg),
+        duration: const Duration(seconds: 2),
       ),
     );
   }
@@ -964,8 +990,10 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   Future<void> _pickBakeDateTime() async {
     final now = DateTime.now();
     final initial = _cfg.targetBakeTime ??
-        DateTime(now.year, now.month, now.day, 19, 0)
-            .add(Duration(days: 1 + _cfg.coldBulkDays));
+        (_cfg.doughType == DoughType.sameDay
+            ? now.add(Duration(hours: _cfg.sameDayHours))
+            : DateTime(now.year, now.month, now.day, 19, 0)
+                .add(Duration(days: 1 + _cfg.coldBulkDays)));
 
     final pickedDate = await showDatePicker(
       context: context,
@@ -1039,7 +1067,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
               ],
             ),
             Text(
-              '$ballsLabel (${fmtGrams(result.ballWeight)}) • ${fmtPct(_cfg.hydration)} • ~${fmtGrams(result.totalDough)}',
+              '$ballsLabel (${fmtGrams(result.ballWeight)}) • ${fmtPct(_cfg.hydration)} • ${_cfg.doughType == DoughType.sameDay ? 'Same-Day' : 'Poolish'}',
               style: TextStyle(
                 fontSize: 12,
                 color: palette.mutedText,
@@ -1176,6 +1204,24 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
+        SegmentedButton<DoughType>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(
+              value: DoughType.poolish,
+              label: Text('Slow Poolish'),
+              icon: Icon(Icons.nights_stay_outlined, size: 16),
+            ),
+            ButtonSegment(
+              value: DoughType.sameDay,
+              label: Text('Fast Same-Day'),
+              icon: Icon(Icons.bolt_rounded, size: 17),
+            ),
+          ],
+          selected: {_cfg.doughType},
+          onSelectionChanged: (sel) => _setDoughType(sel.first),
+        ),
+        const SizedBox(height: 12),
         _buildSummaryGrid(r, palette, scheme),
         const SizedBox(height: 14),
         Card(
@@ -1386,7 +1432,9 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
-                '${fmtPct(_cfg.hydration)} water • ${fmtPct(_cfg.saltPct, decimals: 2)} salt • ${fmtPct(r.yeastPct, decimals: 2)} yeast • ${fmtPct(r.poolishPct)} poolish',
+                _cfg.doughType == DoughType.sameDay
+                    ? '${fmtPct(_cfg.hydration)} water • ${fmtPct(_cfg.saltPct, decimals: 2)} salt • ${fmtPct(r.yeastPct, decimals: 2)} yeast • ${fmtPct(r.oilPct)} oil • ${fmtPct(r.sugarPct)} honey'
+                    : '${fmtPct(_cfg.hydration)} water • ${fmtPct(_cfg.saltPct, decimals: 2)} salt • ${fmtPct(r.yeastPct, decimals: 2)} yeast • ${fmtPct(r.poolishPct)} poolish',
                 style: TextStyle(
                   fontSize: 12,
                   color: palette.mutedText,
@@ -1423,7 +1471,9 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 _buildPctSlider(
                   label: 'Instant / Dry Yeast',
                   valueLabel: fmtPct(r.yeastPct, decimals: 2),
-                  hint: 'Default: 0.59%',
+                  hint: _cfg.doughType == DoughType.sameDay
+                      ? 'Default: 0.6%'
+                      : 'Default: 0.59%',
                   value: _cfg.yeastPct,
                   min: 0.1,
                   max: 1.5,
@@ -1433,27 +1483,57 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   }),
                   palette: palette,
                 ),
-                _buildPctSlider(
-                  label: 'Poolish Share (% of flour)',
-                  valueLabel: fmtPct(r.poolishPct),
-                  hint: 'Default: 25% (max ${r.maxPoolishPct.floor()}%)',
-                  value: _cfg.poolishPct.clamp(10.0, r.maxPoolishPct),
-                  min: 10,
-                  max: r.maxPoolishPct,
-                  divisions: ((r.maxPoolishPct - 10) * 2).round().clamp(1, 100),
-                  onChanged: (v) => setState(() {
-                    _cfg = _cfg.copyWith(poolishPct: v);
-                  }),
-                  palette: palette,
-                ),
-                if (r.poolishClamped)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      'Poolish is 100% hydration, so it is capped at your hydration level so remaining water never goes negative.',
-                      style: TextStyle(fontSize: 12, color: scheme.error),
-                    ),
+                if (_cfg.doughType == DoughType.poolish) ...[
+                  _buildPctSlider(
+                    label: 'Poolish Share (% of flour)',
+                    valueLabel: fmtPct(r.poolishPct),
+                    hint: 'Default: 25% (max ${r.maxPoolishPct.floor()}%)',
+                    value: _cfg.poolishPct.clamp(10.0, r.maxPoolishPct),
+                    min: 10,
+                    max: r.maxPoolishPct,
+                    divisions:
+                        ((r.maxPoolishPct - 10) * 2).round().clamp(1, 100),
+                    onChanged: (v) => setState(() {
+                      _cfg = _cfg.copyWith(poolishPct: v);
+                    }),
+                    palette: palette,
                   ),
+                  if (r.poolishClamped)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Poolish is 100% hydration, so it is capped at your hydration level so remaining water never goes negative.',
+                        style: TextStyle(fontSize: 12, color: scheme.error),
+                      ),
+                    ),
+                ] else ...[
+                  _buildPctSlider(
+                    label: 'Olive Oil',
+                    valueLabel: fmtPct(_cfg.oilPct),
+                    hint: 'Default: 2%',
+                    value: _cfg.oilPct,
+                    min: 0.0,
+                    max: 5.0,
+                    divisions: 20,
+                    onChanged: (v) => setState(() {
+                      _cfg = _cfg.copyWith(oilPct: v);
+                    }),
+                    palette: palette,
+                  ),
+                  _buildPctSlider(
+                    label: 'Honey / Sugar',
+                    valueLabel: fmtPct(_cfg.sugarPct),
+                    hint: 'Default: 1%',
+                    value: _cfg.sugarPct,
+                    min: 0.0,
+                    max: 3.0,
+                    divisions: 12,
+                    onChanged: (v) => setState(() {
+                      _cfg = _cfg.copyWith(sugarPct: v);
+                    }),
+                    palette: palette,
+                  ),
+                ],
               ],
             ),
           ),
@@ -1469,6 +1549,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   Widget _buildSummaryGrid(
       DoughResult r, DoughPalette palette, ColorScheme scheme) {
     final hp = _cfg.highPrecision;
+    final isSameDay = _cfg.doughType == DoughType.sameDay;
     return Column(
       children: [
         Container(
@@ -1520,7 +1601,9 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                     ),
                   ),
                   Text(
-                    '${fmtPct(_cfg.hydration)} hyd • ${fmtPct(r.poolishPct)} poolish',
+                    isSameDay
+                        ? '${fmtPct(_cfg.hydration)} hyd • ${_cfg.sameDayHours}h same-day'
+                        : '${fmtPct(_cfg.hydration)} hyd • ${fmtPct(r.poolishPct)} poolish',
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onPrimaryContainer.withValues(alpha: 0.85),
@@ -1569,6 +1652,32 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             ),
           ],
         ),
+        if (isSameDay) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _metricTile(
+                  'Olive Oil',
+                  fmtSmallGrams(r.oil, highPrecision: hp),
+                  fmtPct(r.oilPct),
+                  palette.oliveOil,
+                  palette,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _metricTile(
+                  'Honey / Sugar',
+                  fmtSmallGrams(r.sugar, highPrecision: hp),
+                  fmtPct(r.sugarPct),
+                  palette.sugar,
+                  palette,
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -1725,14 +1834,24 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
   Widget _buildCompositionCard(DoughResult r, DoughPalette palette) {
     final t = r.totalDough <= 0 ? 1.0 : r.totalDough;
-    final segments = [
-      ('Main Flour', r.remFlour / t, palette.mainFlour),
-      ('Poolish Flour', r.poolishFlour / t, palette.poolishFlour),
-      ('Main Water', r.remWater / t, palette.mainWater),
-      ('Poolish Water', r.poolishWater / t, palette.poolishWater),
-      ('Salt', r.salt / t, palette.salt),
-      ('Yeast', r.yeast / t, palette.yeast),
-    ];
+    final isSameDay = _cfg.doughType == DoughType.sameDay;
+    final segments = isSameDay
+        ? [
+            ('Flour', r.totalFlour / t, palette.mainFlour),
+            ('Water', r.totalWater / t, palette.mainWater),
+            if (r.oil > 0) ('Olive Oil', r.oil / t, palette.oliveOil),
+            if (r.sugar > 0) ('Honey / Sugar', r.sugar / t, palette.sugar),
+            ('Salt', r.salt / t, palette.salt),
+            ('Yeast', r.yeast / t, palette.yeast),
+          ]
+        : [
+            ('Main Flour', r.remFlour / t, palette.mainFlour),
+            ('Poolish Flour', r.poolishFlour / t, palette.poolishFlour),
+            ('Main Water', r.remWater / t, palette.mainWater),
+            ('Poolish Water', r.poolishWater / t, palette.poolishWater),
+            ('Salt', r.salt / t, palette.salt),
+            ('Yeast', r.yeast / t, palette.yeast),
+          ];
 
     return Card(
       child: Padding(
@@ -1746,7 +1865,9 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             ),
             const SizedBox(height: 2),
             Text(
-              'Poolish is ${fmtPct((r.poolishTotal / t) * 100)} of total dough weight (${fmtPct(r.poolishPct)} of flour)',
+              isSameDay
+                  ? 'Direct same-day dough • ${fmtPct(_cfg.hydration)} hydration${r.oil > 0 ? ', ${fmtPct(r.oilPct)} oil' : ''}${r.sugar > 0 ? ', ${fmtPct(r.sugarPct)} honey' : ''}'
+                  : 'Poolish is ${fmtPct((r.poolishTotal / t) * 100)} of total dough weight (${fmtPct(r.poolishPct)} of flour)',
               style: TextStyle(fontSize: 12, color: palette.mutedText),
             ),
             const SizedBox(height: 12),
@@ -1806,6 +1927,14 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
   Widget _buildPerBallCard(DoughResult r, DoughPalette palette) {
     final d = r.exactBalls <= 0 ? 1.0 : r.exactBalls;
+    final parts = <String>[
+      '${fmtGrams(r.totalFlour / d)} flour',
+      '${fmtGrams(r.totalWater / d)} water',
+      '${fmtNumber(r.salt / d, decimals: 1)}g salt',
+      '${fmtNumber(r.yeast / d, decimals: 2)}g yeast',
+      if (r.oil > 0) '${fmtNumber(r.oil / d, decimals: 1)}g oil',
+      if (r.sugar > 0) '${fmtNumber(r.sugar / d, decimals: 1)}g honey',
+    ];
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -1821,8 +1950,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${fmtGrams(r.totalFlour / d)} flour • ${fmtGrams(r.totalWater / d)} water • '
-                    '${fmtNumber(r.salt / d, decimals: 1)}g salt • ${fmtNumber(r.yeast / d, decimals: 2)}g yeast',
+                    parts.join(' • '),
                     style: TextStyle(
                       fontSize: 12,
                       color: palette.mutedText,
@@ -1908,76 +2036,132 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
               ],
             ),
           ),
-        _buildStageCard(
-          accent: palette.poolishHeader,
-          eyebrow: 'DAY 1 • PREFERMENT',
-          title: 'Poolish Preferment',
-          totalLabel: 'Poolish total',
-          totalValue: fmtGrams(r.poolishTotal, highPrecision: hp),
-          rows: [
-            _CheckIngredient(
-              id: 'p_flour',
-              name: 'Flour',
-              subtitle: 'High-protein (tipo 00 or bread flour)',
-              weight: fmtGrams(r.poolishFlour, highPrecision: hp),
-            ),
-            _CheckIngredient(
-              id: 'p_water',
-              name: 'Water',
-              subtitle: '100% hydration with poolish flour',
-              weight: fmtGrams(r.poolishWater, highPrecision: hp),
-            ),
-            _CheckIngredient(
-              id: 'p_yeast',
-              name: 'Yeast (Instant / Dry)',
-              subtitle: r.yeast < 1
-                  ? 'Tiny amount — use a 0.1g precision scale'
-                  : 'Mix thoroughly until smooth',
-              weight: fmtSmallGrams(r.yeast, highPrecision: hp),
-            ),
-          ],
-          footerLeft: 'Container: ≥ $containerStr L',
-          footerRight: '1h room temp → 24h fridge',
-          palette: palette,
-        ),
-        const SizedBox(height: 14),
-        _buildStageCard(
-          accent: palette.mainHeader,
-          eyebrow: 'DAY 2 • FINAL MIX',
-          title: 'Main Dough Mix',
-          totalLabel: 'Final dough',
-          totalValue: fmtGrams(r.totalDough, highPrecision: hp),
-          rows: [
-            _CheckIngredient(
-              id: 'm_poolish',
-              name: 'Active Poolish (from Day 1)',
-              subtitle: 'Bubbly & active — dissolve in water first',
-              weight: fmtGrams(r.poolishTotal, highPrecision: hp),
-            ),
-            _CheckIngredient(
-              id: 'm_water',
-              name: 'Remaining Water',
-              subtitle: 'Cool or room temperature',
-              weight: fmtGrams(r.remWater, highPrecision: hp),
-            ),
-            _CheckIngredient(
-              id: 'm_flour',
-              name: 'Remaining Flour',
-              subtitle: 'Autolyse 20–30 min before adding salt',
-              weight: fmtGrams(r.remFlour, highPrecision: hp),
-            ),
-            _CheckIngredient(
-              id: 'm_salt',
-              name: 'Salt',
-              subtitle:
-                  'Recipe range: ${fmtGrams(r.saltMin)}–${fmtGrams(r.saltMax)} (2.5%–3.0%)',
-              weight: fmtSmallGrams(r.salt, highPrecision: hp),
-            ),
-          ],
-          footerLeft: 'Knead until smooth & strong',
-          footerRight: '${_cfg.coldBulkDays}-day cold bulk',
-          palette: palette,
-        ),
+        if (_cfg.doughType == DoughType.sameDay)
+          _buildStageCard(
+            accent: palette.mainHeader,
+            eyebrow: 'SAME-DAY • DIRECT MIX',
+            title: 'Same-Day Dough Mix',
+            totalLabel: 'Final dough',
+            totalValue: fmtGrams(r.totalDough, highPrecision: hp),
+            rows: [
+              _CheckIngredient(
+                id: 'sd_water',
+                name: 'Water',
+                subtitle: 'Lukewarm (~28°C / 82°F) helps same-day rise',
+                weight: fmtGrams(r.totalWater, highPrecision: hp),
+              ),
+              _CheckIngredient(
+                id: 'sd_yeast',
+                name: 'Yeast (Instant / Dry)',
+                subtitle: r.yeast < 1
+                    ? 'Tiny amount — use a 0.1g precision scale'
+                    : 'Dissolve in water before adding flour',
+                weight: fmtSmallGrams(r.yeast, highPrecision: hp),
+              ),
+              if (r.sugar > 0)
+                _CheckIngredient(
+                  id: 'sd_sugar',
+                  name: 'Honey / Sugar',
+                  subtitle: 'Feeds yeast & aids browning',
+                  weight: fmtSmallGrams(r.sugar, highPrecision: hp),
+                ),
+              _CheckIngredient(
+                id: 'sd_flour',
+                name: 'Flour',
+                subtitle: 'High-protein (tipo 00 or bread flour)',
+                weight: fmtGrams(r.totalFlour, highPrecision: hp),
+              ),
+              _CheckIngredient(
+                id: 'sd_salt',
+                name: 'Salt',
+                subtitle:
+                    '${fmtPct(_cfg.saltPct, decimals: 2)} of total flour',
+                weight: fmtSmallGrams(r.salt, highPrecision: hp),
+              ),
+              if (r.oil > 0)
+                _CheckIngredient(
+                  id: 'sd_oil',
+                  name: 'Olive Oil',
+                  subtitle: 'Knead in last for a tender, crisp crust',
+                  weight: fmtSmallGrams(r.oil, highPrecision: hp),
+                ),
+            ],
+            footerLeft: 'Knead 8–10 min until smooth',
+            footerRight: '${_cfg.sameDayHours}h total schedule',
+            palette: palette,
+          )
+        else ...[
+          _buildStageCard(
+            accent: palette.poolishHeader,
+            eyebrow: 'DAY 1 • PREFERMENT',
+            title: 'Poolish Preferment',
+            totalLabel: 'Poolish total',
+            totalValue: fmtGrams(r.poolishTotal, highPrecision: hp),
+            rows: [
+              _CheckIngredient(
+                id: 'p_flour',
+                name: 'Flour',
+                subtitle: 'High-protein (tipo 00 or bread flour)',
+                weight: fmtGrams(r.poolishFlour, highPrecision: hp),
+              ),
+              _CheckIngredient(
+                id: 'p_water',
+                name: 'Water',
+                subtitle: '100% hydration with poolish flour',
+                weight: fmtGrams(r.poolishWater, highPrecision: hp),
+              ),
+              _CheckIngredient(
+                id: 'p_yeast',
+                name: 'Yeast (Instant / Dry)',
+                subtitle: r.yeast < 1
+                    ? 'Tiny amount — use a 0.1g precision scale'
+                    : 'Mix thoroughly until smooth',
+                weight: fmtSmallGrams(r.yeast, highPrecision: hp),
+              ),
+            ],
+            footerLeft: 'Container: ≥ $containerStr L',
+            footerRight: '1h room temp → 24h fridge',
+            palette: palette,
+          ),
+          const SizedBox(height: 14),
+          _buildStageCard(
+            accent: palette.mainHeader,
+            eyebrow: 'DAY 2 • FINAL MIX',
+            title: 'Main Dough Mix',
+            totalLabel: 'Final dough',
+            totalValue: fmtGrams(r.totalDough, highPrecision: hp),
+            rows: [
+              _CheckIngredient(
+                id: 'm_poolish',
+                name: 'Active Poolish (from Day 1)',
+                subtitle: 'Bubbly & active — dissolve in water first',
+                weight: fmtGrams(r.poolishTotal, highPrecision: hp),
+              ),
+              _CheckIngredient(
+                id: 'm_water',
+                name: 'Remaining Water',
+                subtitle: 'Cool or room temperature',
+                weight: fmtGrams(r.remWater, highPrecision: hp),
+              ),
+              _CheckIngredient(
+                id: 'm_flour',
+                name: 'Remaining Flour',
+                subtitle: 'Autolyse 20–30 min before adding salt',
+                weight: fmtGrams(r.remFlour, highPrecision: hp),
+              ),
+              _CheckIngredient(
+                id: 'm_salt',
+                name: 'Salt',
+                subtitle:
+                    'Recipe range: ${fmtGrams(r.saltMin)}–${fmtGrams(r.saltMax)} (2.5%–3.0%)',
+                weight: fmtSmallGrams(r.salt, highPrecision: hp),
+              ),
+            ],
+            footerLeft: 'Knead until smooth & strong',
+            footerRight: '${_cfg.coldBulkDays}-day cold bulk',
+            palette: palette,
+          ),
+        ],
         if (showBatchSplitter) ...[
           const SizedBox(height: 14),
           Card(
@@ -2041,31 +2225,57 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   ),
                   const SizedBox(height: 10),
                   Row(
-                    children: [
-                      _batchCell(
-                          'Poolish',
-                          fmtGrams(r.poolishTotal / activeBatches,
-                              highPrecision: hp),
-                          palette),
-                      const SizedBox(width: 6),
-                      _batchCell(
-                          'Water',
-                          fmtGrams(r.remWater / activeBatches,
-                              highPrecision: hp),
-                          palette),
-                      const SizedBox(width: 6),
-                      _batchCell(
-                          'Flour',
-                          fmtGrams(r.remFlour / activeBatches,
-                              highPrecision: hp),
-                          palette),
-                      const SizedBox(width: 6),
-                      _batchCell(
-                          'Salt',
-                          fmtSmallGrams(r.salt / activeBatches,
-                              highPrecision: hp),
-                          palette),
-                    ],
+                    children: _cfg.doughType == DoughType.sameDay
+                        ? [
+                            _batchCell(
+                                'Flour',
+                                fmtGrams(r.totalFlour / activeBatches,
+                                    highPrecision: hp),
+                                palette),
+                            const SizedBox(width: 6),
+                            _batchCell(
+                                'Water',
+                                fmtGrams(r.totalWater / activeBatches,
+                                    highPrecision: hp),
+                                palette),
+                            const SizedBox(width: 6),
+                            _batchCell(
+                                'Salt',
+                                fmtSmallGrams(r.salt / activeBatches,
+                                    highPrecision: hp),
+                                palette),
+                            const SizedBox(width: 6),
+                            _batchCell(
+                                'Oil',
+                                fmtSmallGrams(r.oil / activeBatches,
+                                    highPrecision: hp),
+                                palette),
+                          ]
+                        : [
+                            _batchCell(
+                                'Poolish',
+                                fmtGrams(r.poolishTotal / activeBatches,
+                                    highPrecision: hp),
+                                palette),
+                            const SizedBox(width: 6),
+                            _batchCell(
+                                'Water',
+                                fmtGrams(r.remWater / activeBatches,
+                                    highPrecision: hp),
+                                palette),
+                            const SizedBox(width: 6),
+                            _batchCell(
+                                'Flour',
+                                fmtGrams(r.remFlour / activeBatches,
+                                    highPrecision: hp),
+                                palette),
+                            const SizedBox(width: 6),
+                            _batchCell(
+                                'Salt',
+                                fmtSmallGrams(r.salt / activeBatches,
+                                    highPrecision: hp),
+                                palette),
+                          ],
                   ),
                 ],
               ),
@@ -2636,6 +2846,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       DoughResult r, DoughPalette palette, ColorScheme scheme) {
     final hp = _cfg.highPrecision;
     final bake = _cfg.targetBakeTime;
+    final isSameDay = _cfg.doughType == DoughType.sameDay;
     final bulkHours = _cfg.coldBulkDays * 24;
     final reminders = buildCalendarReminders(_cfg, r);
 
@@ -2644,76 +2855,147 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
         : '${r.exactBalls.floor()} full portion${r.exactBalls.floor() == 1 ? '' : 's'}'
             '${(r.exactBalls % 1) > 0.1 ? ' + 1 smaller (~${fmtGrams((r.exactBalls % 1) * r.ballWeight)})' : ''}';
 
-    final steps = [
-      _TimelineStep(
-        num: '1',
-        color: palette.poolishHeader,
-        title: 'Day 1 — Poolish Preparation (24h Cold)',
-        when: bake != null
-            ? _fmtDateTime(
-                bake.subtract(Duration(hours: 3 + bulkHours + 1 + 25)))
-            : 'Day 1 • 1h room temp + 24h fridge',
-        lines: [
-          'Mix ${fmtGrams(r.poolishFlour, highPrecision: hp)} flour, ${fmtGrams(r.poolishWater, highPrecision: hp)} water, and ${fmtSmallGrams(r.yeast, highPrecision: hp)} yeast until smooth.',
-          'Leave 1 hour at room temperature, then refrigerate for 24 hours until bubbly and active.',
-        ],
-        reminder: reminders.isNotEmpty ? reminders[0] : null,
-      ),
-      _TimelineStep(
-        num: '2',
-        color: palette.mainFlour,
-        title: 'Day 2 — Mixing & Kneading',
-        when: bake != null
-            ? _fmtDateTime(bake.subtract(Duration(hours: 3 + bulkHours + 1)))
-            : 'Day 2 • ~45 min active',
-        lines: [
-          'Dissolve ${fmtGrams(r.poolishTotal, highPrecision: hp)} active poolish into ${fmtGrams(r.remWater, highPrecision: hp)} water. Add ${fmtGrams(r.remFlour, highPrecision: hp)} flour.',
-          'Mix briefly and rest 20–30 minutes (autolyse).',
-          'Add ${fmtSmallGrams(r.salt, highPrecision: hp)} salt. Knead or fold until smooth and strong (~${fmtGrams(r.totalDough)} dough).',
-        ],
-        reminder: reminders.length > 1 ? reminders[1] : null,
-      ),
-      _TimelineStep(
-        num: '3',
-        color: palette.mainWater,
-        title:
-            'Days 2–${2 + _cfg.coldBulkDays} — Cold Bulk Ferment (${_cfg.coldBulkDays} Days)',
-        when: bake != null
-            ? '${_fmtDateTime(bake.subtract(Duration(hours: 3 + bulkHours)))} → ${_fmtDateTime(bake.subtract(const Duration(hours: 3)))}'
-            : '${_cfg.coldBulkDays} days in the fridge',
-        lines: [
-          'Place dough in an oiled, airtight container in the fridge for ${_cfg.coldBulkDays} days.',
-          'Develops complex flavor, crisp airy crust, and easy stretching.',
-        ],
-        reminder: reminders.length > 2 ? reminders[2] : null,
-      ),
-      _TimelineStep(
-        num: '4',
-        color: palette.salt,
-        title: 'Day ${2 + _cfg.coldBulkDays} — Portion, Ball & Sauce',
-        when: bake != null
-            ? _fmtDateTime(bake.subtract(const Duration(hours: 3)))
-            : '2–4 hours before baking',
-        lines: [
-          'Divide cold bulk dough into $ballCountLabel (~${fmtGrams(r.ballWeight)} each) and shape into tight balls.',
-          'Blend sauce with stick blender: ${fmtMuttiCans(r.muttiCansExact)} Mutti Polpa + ${r.garlicCloves} garlic confit cloves + spices.',
-        ],
-        reminder: reminders.length > 3 ? reminders[3] : null,
-      ),
-      _TimelineStep(
-        num: '5',
-        color: scheme.primary,
-        title: 'Final Proof & Bake',
-        when: bake != null
-            ? 'Bake ${_fmtDateTime(bake)}'
-            : 'Proof 2–4h at room temp, then bake',
-        lines: [
-          'Proof 2–4 hours at room temperature until relaxed and puffy.',
-          "Stretch gently, top with sauce, ${r.totalCheeseG}g cheese & toppings, and bake at max oven temperature.",
-        ],
-        reminder: reminders.length > 4 ? reminders[4] : null,
-      ),
-    ];
+    final List<_TimelineStep> steps;
+    if (isSameDay) {
+      final sched = SameDaySchedule.forHours(_cfg.sameDayHours);
+      final mixStart = bake?.subtract(Duration(hours: sched.totalHours));
+      final bulkStart = mixStart?.add(const Duration(minutes: 30));
+      final ballStart =
+          bake?.subtract(Duration(minutes: sched.ballProofMinutes));
+
+      final oilLine = r.oil > 0
+          ? ', ${fmtSmallGrams(r.oil, highPrecision: hp)} olive oil'
+          : '';
+      final sugarLine = r.sugar > 0
+          ? ' and ${fmtSmallGrams(r.sugar, highPrecision: hp)} honey/sugar'
+          : '';
+
+      steps = [
+        _TimelineStep(
+          num: '1',
+          color: palette.mainFlour,
+          title: 'Mix & Knead Same-Day Dough',
+          when: mixStart != null
+              ? _fmtDateTime(mixStart)
+              : '${sched.totalHours}h before baking • ~30 min active',
+          lines: [
+            'Dissolve ${fmtSmallGrams(r.yeast, highPrecision: hp)} yeast$sugarLine in ${fmtGrams(r.totalWater, highPrecision: hp)} lukewarm water.',
+            'Add ${fmtGrams(r.totalFlour, highPrecision: hp)} flour, ${fmtSmallGrams(r.salt, highPrecision: hp)} salt$oilLine. Knead 8–10 min until smooth (~${fmtGrams(r.totalDough)}).',
+          ],
+          reminder: reminders.isNotEmpty ? reminders[0] : null,
+        ),
+        _TimelineStep(
+          num: '2',
+          color: palette.mainWater,
+          title: 'Warm Bulk Rise (${sched.bulkLabel})',
+          when: (bulkStart != null && ballStart != null)
+              ? '${_fmtDateTime(bulkStart)} → ${_fmtDateTime(ballStart)}'
+              : '${sched.bulkLabel} covered at room temp',
+          lines: [
+            'Transfer to a lightly oiled, covered bowl at room temperature for ${sched.bulkLabel}.',
+            'Wait until puffy, airy, and nearly doubled in size.',
+          ],
+          reminder: reminders.length > 1 ? reminders[1] : null,
+        ),
+        _TimelineStep(
+          num: '3',
+          color: palette.salt,
+          title: 'Portion, Ball & Sauce',
+          when: ballStart != null
+              ? _fmtDateTime(ballStart)
+              : '${sched.ballProofLabel} before baking',
+          lines: [
+            'Divide into $ballCountLabel (~${fmtGrams(r.ballWeight)} each) and shape into tight, smooth balls.',
+            'Blend sauce with stick blender: ${fmtMuttiCans(r.muttiCansExact)} Mutti Polpa + ${r.garlicCloves} garlic confit cloves + spices.',
+          ],
+          reminder: reminders.length > 2 ? reminders[2] : null,
+        ),
+        _TimelineStep(
+          num: '4',
+          color: scheme.primary,
+          title: 'Final Proof & Bake',
+          when: bake != null
+              ? 'Bake ${_fmtDateTime(bake)}'
+              : 'Proof ${sched.ballProofLabel} at room temp, then bake',
+          lines: [
+            'Proof ${sched.ballProofLabel} covered at room temperature until relaxed and puffy.',
+            "Stretch gently, top with sauce, ${r.totalCheeseG}g cheese & toppings, and bake at max oven temperature.",
+          ],
+          reminder: reminders.length > 3 ? reminders[3] : null,
+        ),
+      ];
+    } else {
+      steps = [
+        _TimelineStep(
+          num: '1',
+          color: palette.poolishHeader,
+          title: 'Day 1 — Poolish Preparation (24h Cold)',
+          when: bake != null
+              ? _fmtDateTime(
+                  bake.subtract(Duration(hours: 3 + bulkHours + 1 + 25)))
+              : 'Day 1 • 1h room temp + 24h fridge',
+          lines: [
+            'Mix ${fmtGrams(r.poolishFlour, highPrecision: hp)} flour, ${fmtGrams(r.poolishWater, highPrecision: hp)} water, and ${fmtSmallGrams(r.yeast, highPrecision: hp)} yeast until smooth.',
+            'Leave 1 hour at room temperature, then refrigerate for 24 hours until bubbly and active.',
+          ],
+          reminder: reminders.isNotEmpty ? reminders[0] : null,
+        ),
+        _TimelineStep(
+          num: '2',
+          color: palette.mainFlour,
+          title: 'Day 2 — Mixing & Kneading',
+          when: bake != null
+              ? _fmtDateTime(bake.subtract(Duration(hours: 3 + bulkHours + 1)))
+              : 'Day 2 • ~45 min active',
+          lines: [
+            'Dissolve ${fmtGrams(r.poolishTotal, highPrecision: hp)} active poolish into ${fmtGrams(r.remWater, highPrecision: hp)} water. Add ${fmtGrams(r.remFlour, highPrecision: hp)} flour.',
+            'Mix briefly and rest 20–30 minutes (autolyse).',
+            'Add ${fmtSmallGrams(r.salt, highPrecision: hp)} salt. Knead or fold until smooth and strong (~${fmtGrams(r.totalDough)} dough).',
+          ],
+          reminder: reminders.length > 1 ? reminders[1] : null,
+        ),
+        _TimelineStep(
+          num: '3',
+          color: palette.mainWater,
+          title:
+              'Days 2–${2 + _cfg.coldBulkDays} — Cold Bulk Ferment (${_cfg.coldBulkDays} Days)',
+          when: bake != null
+              ? '${_fmtDateTime(bake.subtract(Duration(hours: 3 + bulkHours)))} → ${_fmtDateTime(bake.subtract(const Duration(hours: 3)))}'
+              : '${_cfg.coldBulkDays} days in the fridge',
+          lines: [
+            'Place dough in an oiled, airtight container in the fridge for ${_cfg.coldBulkDays} days.',
+            'Develops complex flavor, crisp airy crust, and easy stretching.',
+          ],
+          reminder: reminders.length > 2 ? reminders[2] : null,
+        ),
+        _TimelineStep(
+          num: '4',
+          color: palette.salt,
+          title: 'Day ${2 + _cfg.coldBulkDays} — Portion, Ball & Sauce',
+          when: bake != null
+              ? _fmtDateTime(bake.subtract(const Duration(hours: 3)))
+              : '2–4 hours before baking',
+          lines: [
+            'Divide cold bulk dough into $ballCountLabel (~${fmtGrams(r.ballWeight)} each) and shape into tight balls.',
+            'Blend sauce with stick blender: ${fmtMuttiCans(r.muttiCansExact)} Mutti Polpa + ${r.garlicCloves} garlic confit cloves + spices.',
+          ],
+          reminder: reminders.length > 3 ? reminders[3] : null,
+        ),
+        _TimelineStep(
+          num: '5',
+          color: scheme.primary,
+          title: 'Final Proof & Bake',
+          when: bake != null
+              ? 'Bake ${_fmtDateTime(bake)}'
+              : 'Proof 2–4h at room temp, then bake',
+          lines: [
+            'Proof 2–4 hours at room temperature until relaxed and puffy.',
+            "Stretch gently, top with sauce, ${r.totalCheeseG}g cheese & toppings, and bake at max oven temperature.",
+          ],
+          reminder: reminders.length > 4 ? reminders[4] : null,
+        ),
+      ];
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -2724,9 +3006,10 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Bake-Day Planner',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                Text(
+                  isSameDay ? 'Same-Day Planner' : 'Bake-Day Planner',
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -2734,20 +3017,37 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   style: TextStyle(fontSize: 12, color: palette.mutedText),
                 ),
                 const SizedBox(height: 12),
-                SegmentedButton<int>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 3, label: Text('3-day cold bulk')),
-                    ButtonSegment(value: 4, label: Text('4-day cold bulk')),
-                  ],
-                  selected: {_cfg.coldBulkDays},
-                  onSelectionChanged: (s) {
-                    HapticFeedback.selectionClick();
-                    setState(() {
-                      _cfg = _cfg.copyWith(coldBulkDays: s.first);
-                    });
-                  },
-                ),
+                if (isSameDay)
+                  SegmentedButton<int>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 4, label: Text('4h')),
+                      ButtonSegment(value: 6, label: Text('6h')),
+                      ButtonSegment(value: 8, label: Text('8h')),
+                    ],
+                    selected: {_cfg.sameDayHours},
+                    onSelectionChanged: (s) {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _cfg = _cfg.copyWith(sameDayHours: s.first);
+                      });
+                    },
+                  )
+                else
+                  SegmentedButton<int>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 3, label: Text('3-day cold bulk')),
+                      ButtonSegment(value: 4, label: Text('4-day cold bulk')),
+                    ],
+                    selected: {_cfg.coldBulkDays},
+                    onSelectionChanged: (s) {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _cfg = _cfg.copyWith(coldBulkDays: s.first);
+                      });
+                    },
+                  ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -2778,9 +3078,9 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   FilledButton.icon(
                     onPressed: () => _exportAllToGoogleCalendar(r),
                     icon: const Icon(Icons.notification_add_outlined, size: 18),
-                    label: const Text(
-                      'Add All 5 Reminders to Google Calendar',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                    label: Text(
+                      'Add All ${reminders.length} Reminders to Google Calendar',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],
