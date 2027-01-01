@@ -3,7 +3,7 @@
 A cross-platform **Android app & Web PWA** (built with Flutter & Material 3) for scaling, prepping, scheduling, and hosting pizza night — supporting both **Slow Poolish** and **Fast Same-Day** dough, with sauce, cheese, custom toppings, Google Calendar reminders, Google Keep grocery lists, native **Google Sign-In**, authenticated **Google Forms API** creation, and live **RSVP Results Tracking**.
 
 ## Try the Web PWA
-- **Live PWA:** [https://gilrub0.github.io/pizza-dough-calculator/](https://gilrub0.github.io/pizza-dough-calculator/)
+- **Live PWA:** [https://gilrub0.github.io/pizza-night/](https://gilrub0.github.io/pizza-night/)
 - Works offline and can be installed to your home screen on Android, iOS, and desktop browsers.
 
 ## Default Recipes
@@ -61,6 +61,6 @@ A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is
 ```bash
 flutter test
 flutter analyze
-flutter build web --release --base-href "/pizza-dough-calculator/"
+flutter build web --release --base-href "/pizza-night/"
 flutter build apk --release
 ```
