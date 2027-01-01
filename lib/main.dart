@@ -169,10 +169,7 @@ class CalculatorHomePage extends StatefulWidget {
 }
 
 class _CalculatorHomePageState extends State<CalculatorHomePage> {
-  static const _defaultToppings = <ToppingItem>[
-    ToppingItem(id: 'starter_basil', name: 'Fresh basil'),
-    ToppingItem(id: 'starter_oil', name: 'Extra virgin olive oil'),
-  ];
+  static const _defaultToppings = <ToppingItem>[];
 
   static const _toppingSuggestions = <String>[
     'Fresh basil',
@@ -1124,7 +1121,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             ),
           ),
           IconButton(
-            tooltip: 'Save grocery list to Google Keep',
+            tooltip: 'Save grocery list',
             onPressed: () => _saveToGoogleKeep(result),
             icon: const Icon(Icons.note_add_outlined),
           ),
@@ -1226,12 +1223,12 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           segments: const [
             ButtonSegment(
               value: DoughType.poolish,
-              label: Text('Slow Poolish'),
+              label: Text('Multi-Day'),
               icon: Icon(Icons.nights_stay_outlined, size: 16),
             ),
             ButtonSegment(
               value: DoughType.sameDay,
-              label: Text('Fast Same-Day'),
+              label: Text('One Day'),
               icon: Icon(Icons.bolt_rounded, size: 17),
             ),
           ],
@@ -1488,9 +1485,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 _buildPctSlider(
                   label: 'Instant / Dry Yeast',
                   valueLabel: fmtPct(r.yeastPct, decimals: 2),
-                  hint: _cfg.doughType == DoughType.sameDay
-                      ? 'Default: 0.6%'
-                      : 'Default: 0.59%',
+                  hint: 'Default: 0.6%',
                   value: _cfg.yeastPct,
                   min: 0.1,
                   max: 1.5,
@@ -2030,7 +2025,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
           ),
           icon: const Icon(Icons.shopping_cart_outlined, size: 20),
           label: const Text(
-            'Save Grocery List to Google Keep',
+            'Save Grocery List',
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
           ),
         ),

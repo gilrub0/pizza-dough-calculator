@@ -1,6 +1,6 @@
 # pizza night
 
-A cross-platform **Android app & Web PWA** (built with Flutter & Material 3) for scaling, prepping, scheduling, and hosting pizza night — supporting both **Slow Poolish** and **Fast Same-Day** dough, with sauce, cheese, custom toppings, Google Calendar reminders, Google Keep grocery lists, native **Google Sign-In**, authenticated **Google Forms API** creation, and live **RSVP Results Tracking**.
+A cross-platform **Android app & Web PWA** (built with Flutter & Material 3) for scaling, prepping, scheduling, and hosting pizza night — supporting both **Multi-Day** and **One Day** dough, with sauce, cheese, custom toppings, Google Calendar reminders, grocery lists, native **Google Sign-In**, authenticated **Google Forms API** creation, and live **RSVP Results Tracking**.
 
 ## Try the Web PWA
 - **Live PWA:** [https://gilrub0.github.io/pizza-night/](https://gilrub0.github.io/pizza-night/)
@@ -8,13 +8,14 @@ A cross-platform **Android app & Web PWA** (built with Flutter & Material 3) for
 
 ## Default Recipes
 
-### Slow Poolish (24h poolish + 3–4 day cold bulk)
+### Multi-Day (24h poolish + 3–4 day cold bulk)
 - **Yield:** `4` dough balls (`280g` each, `~1,120g` total dough)
 - **Hydration:** `70%` (`646g` total flour, `452g` total water)
-- **Poolish Share:** `25%` of total flour (`162g` flour + `162g` water + `3.8g` yeast)
+- **Poolish Share:** `25%` of total flour (`162g` flour + `162g` water + `3.9g` yeast)
+- **Yeast:** `0.6%` (`3.9g`)
 - **Salt:** `2.75%` (`18g`)
 
-### Fast Same-Day (direct single-mix dough)
+### One Day (direct single-mix dough)
 - **Yield:** `4` dough balls (`280g` each, `~1,120g` total dough)
 - **Hydration:** `70%` (`635g` flour, `445g` water)
 - **Salt:** `2.75%` (`17g`)
@@ -28,13 +29,13 @@ A cross-platform **Android app & Web PWA** (built with Flutter & Material 3) for
 - **Cheese:** `100g` per ball (adjustable in-app)
 
 ## Features
-- **Scale tab:** Switch between **Slow Poolish** and **Fast Same-Day**, scale by **Dough Balls** or **Total Flour**, quick presets, adjustable baker's percentages (poolish share in Poolish mode; olive oil & honey/sugar in Same-Day mode), stacked dough composition bar, and per-ball breakdown
+- **Scale tab:** Switch between **Multi-Day** and **One Day**, scale by **Dough Balls** or **Total Flour**, quick presets, adjustable baker's percentages (poolish share in Multi-Day mode; olive oil & honey/sugar in One Day mode), stacked dough composition bar, and per-ball breakdown
 - **Prep tab:**
-  - Checkable **Day 1 Poolish** & **Day 2 Main Dough** (Slow Poolish) or single **Same-Day Dough Mix** (Fast Same-Day), plus **Tomato & Garlic Confit Sauce** and **Cheese**
-  - Custom **Toppings List** — add, cross off, remove, quick-add suggestions, automatically persisted on device/browser, and synced to both Google Keep and the Event Google Form
-  - One-tap **Save Grocery List to Google Keep** button (opens Google Keep directly on Android; uses native share sheet or copies & opens `keep.google.com` on Web)
+  - Checkable **Day 1 Poolish** & **Day 2 Main Dough** (Multi-Day) or single **Same-Day Dough Mix** (One Day), plus **Tomato & Garlic Confit Sauce** and **Cheese**
+  - Custom **Toppings List** — starts empty for new users; add, cross off, remove, quick-add suggestions, automatically persisted on device/browser, and synced to both your grocery list and the Event Google Form
+  - One-tap **Save Grocery List** button (opens Google Keep directly on Android; uses native share sheet or copies & opens `keep.google.com` on Web)
   - Automatic **mixer batch splitter** when total dough exceeds `2.2 kg`
-- **Timeline tab:** 3- or 4-day cold bulk ferment toggle (Slow Poolish) or `4h` / `6h` / `8h` **Same-Day Planner**, bake date/time picker (synced with Event), and **Google Calendar** reminders (import/download `.ics` or open individual Google Calendar events)
+- **Timeline tab:** 3- or 4-day cold bulk ferment toggle (Multi-Day) or `4h` / `6h` / `8h` **Same-Day Planner** (One Day), bake date/time picker (synced with Event), and **Google Calendar** reminders (import/download `.ics` or open individual Google Calendar events)
 - **Event tab (Google Sign-In + Forms API + Live Results):**
   - **Sign in with Google** (`google_sign_in` 7.x on Android, Google Identity Services button on Web PWA)
   - **Create Google Form** directly via `forms.googleapis.com/v1/forms` (Name, Coming Yes/No, Party Size 1–10, Toppings checkboxes + Other, Comments) and publish it immediately
@@ -54,7 +55,7 @@ Only **one person** (the app owner) needs to do this — other users just need t
    - `https://gilrub0.github.io`
 
 ## Install Android APK
-A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is included at [`releases/pizza-night-v1.6.0.apk`](releases/pizza-night-v1.6.0.apk).
+A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is included at [`releases/pizza-night-v1.6.1.apk`](releases/pizza-night-v1.6.1.apk).
 
 ## Development
 

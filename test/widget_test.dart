@@ -17,12 +17,12 @@ void main() {
     expect(r.totalFlour, 646);
     expect(r.totalWater, 452);
     expect(r.salt, 18);
-    expect(r.yeast, 3.8);
+    expect(r.yeast, 3.9);
     expect(r.poolishFlour, 162);
     expect(r.poolishWater, 162);
     expect(r.remFlour, 484);
     expect(r.remWater, 290);
-    expect(r.totalDough, closeTo(1119.8, 0.1));
+    expect(r.totalDough, closeTo(1119.9, 0.1));
     expect(r.muttiCansExact, closeTo(0.8, 0.01));
     expect(r.muttiCansToBuy, 1);
     expect(r.garlicCloves, 8);
@@ -407,7 +407,7 @@ void main() {
     expect(backToPoolish.targetBakeTime, bakeTime);
     expect(backToPoolish.hydration, 70.0);
     expect(backToPoolish.saltPct, 2.75);
-    expect(backToPoolish.yeastPct, 0.59);
+    expect(backToPoolish.yeastPct, 0.6);
     expect(backToPoolish.poolishPct, 25.0);
     expect(backToPoolish.oilPct, 0.0);
     expect(backToPoolish.sugarPct, 0.0);
@@ -454,14 +454,14 @@ void main() {
     expect(sdGrocery, contains('Honey / sugar'));
   });
 
-  testWidgets('switching to Fast Same-Day updates Scale, Prep, and Timeline tabs',
+  testWidgets('switching to One Day updates Scale, Prep, and Timeline tabs',
       (tester) async {
     await tester.pumpWidget(const PizzaDoughApp());
 
-    // Switch to Fast Same-Day on Scale tab
-    expect(find.text('Slow Poolish'), findsOneWidget);
-    expect(find.text('Fast Same-Day'), findsOneWidget);
-    await tester.tap(find.text('Fast Same-Day'));
+    // Switch to One Day on Scale tab
+    expect(find.text('Multi-Day'), findsOneWidget);
+    expect(find.text('One Day'), findsOneWidget);
+    await tester.tap(find.text('One Day'));
     await tester.pumpAndSettle();
 
     expect(find.text('Olive Oil'), findsWidgets);
@@ -470,7 +470,11 @@ void main() {
     // Check Prep tab
     await tester.tap(find.text('Prep'));
     await tester.pumpAndSettle();
+    expect(find.text('Save Grocery List'), findsOneWidget);
+    expect(find.text('Save Grocery List to Google Keep'), findsNothing);
     expect(find.text('Same-Day Dough Mix'), findsOneWidget);
+    expect(find.text('Fresh basil'), findsNothing);
+    expect(find.text('Extra virgin olive oil'), findsNothing);
 
     // Check Timeline tab
     await tester.tap(find.text('Timeline'));

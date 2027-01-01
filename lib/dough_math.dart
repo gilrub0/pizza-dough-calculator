@@ -185,7 +185,7 @@ class DoughConfig {
     this.totalFlourInput = 2720,
     this.hydration = 70.0,
     this.saltPct = 2.75,
-    this.yeastPct = 0.59,
+    this.yeastPct = 0.6,
     this.poolishPct = 25.0,
     this.oilPct = 0.0,
     this.sugarPct = 0.0,
@@ -231,7 +231,7 @@ class DoughConfig {
       totalFlourInput: current.totalFlourInput,
       hydration: 70.0,
       saltPct: 2.75,
-      yeastPct: 0.59,
+      yeastPct: 0.6,
       poolishPct: 25.0,
       oilPct: 0.0,
       sugarPct: 0.0,
@@ -353,10 +353,7 @@ class DoughResult {
 
   static DoughResult calculate(DoughConfig cfg) {
     final isPoolish = cfg.doughType == DoughType.poolish;
-    final yeastPctExact =
-        isPoolish && (cfg.yeastPct - 0.59).abs() < 0.005
-            ? DoughConfig.recipeYeastPct
-            : cfg.yeastPct;
+    final yeastPctExact = cfg.yeastPct;
 
     final effectiveOilPct = isPoolish ? 0.0 : math.max(0.0, cfg.oilPct);
     final effectiveSugarPct = isPoolish ? 0.0 : math.max(0.0, cfg.sugarPct);
