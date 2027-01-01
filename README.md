@@ -1,6 +1,10 @@
 # pizza night
 
-A native Android app (built with Flutter & Material 3) for scaling, prepping, scheduling, and hosting pizza night — supporting both **Slow Poolish** and **Fast Same-Day** dough, with sauce, cheese, custom toppings, Google Calendar reminders, Google Keep grocery lists, native **Google Sign-In**, authenticated **Google Forms API** creation, and live **RSVP Results Tracking**.
+A cross-platform **Android app & Web PWA** (built with Flutter & Material 3) for scaling, prepping, scheduling, and hosting pizza night — supporting both **Slow Poolish** and **Fast Same-Day** dough, with sauce, cheese, custom toppings, Google Calendar reminders, Google Keep grocery lists, native **Google Sign-In**, authenticated **Google Forms API** creation, and live **RSVP Results Tracking**.
+
+## Try the Web PWA
+- **Live PWA:** [https://gilrub0.github.io/pizza-dough-calculator/](https://gilrub0.github.io/pizza-dough-calculator/)
+- Works offline and can be installed to your home screen on Android, iOS, and desktop browsers.
 
 ## Default Recipes
 
@@ -27,18 +31,18 @@ A native Android app (built with Flutter & Material 3) for scaling, prepping, sc
 - **Scale tab:** Switch between **Slow Poolish** and **Fast Same-Day**, scale by **Dough Balls** or **Total Flour**, quick presets, adjustable baker's percentages (poolish share in Poolish mode; olive oil & honey/sugar in Same-Day mode), stacked dough composition bar, and per-ball breakdown
 - **Prep tab:**
   - Checkable **Day 1 Poolish** & **Day 2 Main Dough** (Slow Poolish) or single **Same-Day Dough Mix** (Fast Same-Day), plus **Tomato & Garlic Confit Sauce** and **Cheese**
-  - Custom **Toppings List** — add, cross off, remove, quick-add suggestions, automatically persisted on device, and synced to both Google Keep and the Event Google Form
-  - One-tap **Save Grocery List to Google Keep** button
+  - Custom **Toppings List** — add, cross off, remove, quick-add suggestions, automatically persisted on device/browser, and synced to both Google Keep and the Event Google Form
+  - One-tap **Save Grocery List to Google Keep** button (opens Google Keep directly on Android; uses native share sheet or copies & opens `keep.google.com` on Web)
   - Automatic **mixer batch splitter** when total dough exceeds `2.2 kg`
-- **Timeline tab:** 3- or 4-day cold bulk ferment toggle (Slow Poolish) or `4h` / `6h` / `8h` **Same-Day Planner**, bake date/time picker (synced with Event), and **Google Calendar** reminders (import all via `.ics` or add any individual step)
+- **Timeline tab:** 3- or 4-day cold bulk ferment toggle (Slow Poolish) or `4h` / `6h` / `8h` **Same-Day Planner**, bake date/time picker (synced with Event), and **Google Calendar** reminders (import/download `.ics` or open individual Google Calendar events)
 - **Event tab (Google Sign-In + Forms API + Live Results):**
-  - Native **Sign in with Google** (`google_sign_in` 7.x) with automatic token refresh
+  - **Sign in with Google** (`google_sign_in` 7.x on Android, Google Identity Services button on Web PWA)
   - **Create Google Form** directly via `forms.googleapis.com/v1/forms` (Name, Coming Yes/No, Party Size 1–10, Toppings checkboxes + Other, Comments) and publish it immediately
-  - **Link an Existing Form** (paste the Edit URL `docs.google.com/forms/d/{ID}/edit` or raw Form ID from a form created before this update)
+  - **Link an Existing Form** (paste the Edit URL `docs.google.com/forms/d/{ID}/edit` or raw Form ID)
   - **Form Results & RSVPs** tracker showing Responses, Yes, No, total **Headcount**, Topping vote counts, individual guest responses & comments, and one-tap **Sync N guests → dough balls**
 
-## One-Time Google Cloud Setup (for Native Google Sign-In)
-Only **one person** (the app owner) needs to do this for the signed APK — other users just need their Gmail added under **Test Users** on the consent screen:
+## One-Time Google Cloud Setup (for Google Sign-In)
+Only **one person** (the app owner) needs to do this — other users just need their Gmail added under **Test Users** on the consent screen:
 1. Enable **Google Forms API** in Google Cloud Console.
 2. Configure the **OAuth Consent Screen** (External → Testing), add your Gmail (and any other users) as **Test Users**, and add scopes:
    - `https://www.googleapis.com/auth/forms.body`
@@ -46,15 +50,17 @@ Only **one person** (the app owner) needs to do this for the signed APK — othe
 3. Create an **Android** OAuth Client ID with:
    - Package name: `com.poolish.pizza_dough_calculator`
    - SHA-1: `D2:22:7A:5B:3C:F1:60:00:B3:63:5A:31:8B:6B:DA:17:75:D6:F0:51`
-4. Create a **Web application** OAuth Client ID in the same project (already pre-configured in the release APK).
+4. Create a **Web application** OAuth Client ID in the same project (already pre-configured in the app), and under **Authorized JavaScript origins** add:
+   - `https://gilrub0.github.io`
 
-## Install APK
-A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is included at [`releases/pizza-night-v1.5.0.apk`](releases/pizza-night-v1.5.0.apk).
+## Install Android APK
+A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is included at [`releases/pizza-night-v1.6.0.apk`](releases/pizza-night-v1.6.0.apk).
 
 ## Development
 
 ```bash
 flutter test
 flutter analyze
+flutter build web --release --base-href "/pizza-dough-calculator/"
 flutter build apk --release
 ```

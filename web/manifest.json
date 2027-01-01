@@ -1,0 +1,36 @@
+{
+    "name": "pizza night",
+    "short_name": "pizza night",
+    "start_url": ".",
+    "scope": ".",
+    "display": "standalone",
+    "background_color": "#FAF6F0",
+    "theme_color": "#B94A2C",
+    "description": "Slow Poolish & Fast Same-Day pizza dough calculator, prep checklist, timeline reminders, and Google Forms RSVP planner.",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
+import 'package:http/http.dart' as http;
 
 import 'dough_math.dart';
 
@@ -307,24 +309,19 @@ Future<FormsHttpResponse> _defaultPost(
   Map<String, String> headers,
   String jsonBody,
 ) async {
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
-    final req = await client.postUrl(uri);
-    headers.forEach((k, v) => req.headers.set(k, v));
-    final bytes = utf8.encode(jsonBody);
-    req.contentLength = bytes.length;
-    req.add(bytes);
-    final resp = await req.close().timeout(const Duration(seconds: 25));
-    final body = await resp.transform(utf8.decoder).join();
-    return FormsHttpResponse(resp.statusCode, body);
-  } on SocketException {
+    final resp = await http
+        .post(uri, headers: headers, body: jsonBody)
+        .timeout(const Duration(seconds: 25));
+    return FormsHttpResponse(resp.statusCode, resp.body);
+  } on TimeoutException {
     throw const GoogleFormsApiException(
-      'Network error — check your internet connection.',
+      'Request timed out — check your internet connection.',
     );
-  } on HttpException catch (e) {
-    throw GoogleFormsApiException('HTTP error: ${e.message}');
-  } finally {
-    client.close(force: true);
+  } on http.ClientException catch (e) {
+    throw GoogleFormsApiException('Network error: ${e.message}');
+  } catch (e) {
+    throw GoogleFormsApiException('Network error: $e');
   }
 }
 
@@ -332,21 +329,19 @@ Future<FormsHttpResponse> _defaultGet(
   Uri uri,
   Map<String, String> headers,
 ) async {
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
-    final req = await client.getUrl(uri);
-    headers.forEach((k, v) => req.headers.set(k, v));
-    final resp = await req.close().timeout(const Duration(seconds: 25));
-    final body = await resp.transform(utf8.decoder).join();
-    return FormsHttpResponse(resp.statusCode, body);
-  } on SocketException {
+    final resp = await http
+        .get(uri, headers: headers)
+        .timeout(const Duration(seconds: 25));
+    return FormsHttpResponse(resp.statusCode, resp.body);
+  } on TimeoutException {
     throw const GoogleFormsApiException(
-      'Network error — check your internet connection.',
+      'Request timed out — check your internet connection.',
     );
-  } on HttpException catch (e) {
-    throw GoogleFormsApiException('HTTP error: ${e.message}');
-  } finally {
-    client.close(force: true);
+  } on http.ClientException catch (e) {
+    throw GoogleFormsApiException('Network error: ${e.message}');
+  } catch (e) {
+    throw GoogleFormsApiException('Network error: $e');
   }
 }
 

@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import 'dough_math.dart';
 import 'google_forms_api.dart';
+import 'platform_bridge.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -167,9 +169,6 @@ class CalculatorHomePage extends StatefulWidget {
 }
 
 class _CalculatorHomePageState extends State<CalculatorHomePage> {
-  static const _native =
-      MethodChannel('com.poolish.pizza_dough_calculator/native');
-
   static const _defaultToppings = <ToppingItem>[
     ToppingItem(id: 'starter_basil', name: 'Fresh basil'),
     ToppingItem(id: 'starter_oil', name: 'Extra virgin olive oil'),
@@ -223,6 +222,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   @override
   void initState() {
     super.initState();
+    PlatformBridge.onAppReady();
     _ballsCtrl = TextEditingController(text: '4');
     _flourCtrl = TextEditingController(text: '2720');
     _weightCtrl = TextEditingController(text: '280');
@@ -259,7 +259,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
   Future<void> _loadToppings() async {
     try {
-      final raw = await _native.invokeMethod<String>('loadToppings');
+      final raw = await PlatformBridge.loadToppings();
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw) as List<dynamic>;
       final loaded = decoded
@@ -279,7 +279,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   Future<void> _saveToppings() async {
     try {
       final jsonStr = jsonEncode(_toppings.map((t) => t.toJson()).toList());
-      await _native.invokeMethod<bool>('saveToppings', {'json': jsonStr});
+      await PlatformBridge.saveToppings(jsonStr);
     } catch (_) {
       // Ignore in widget tests / non-Android hosts
     }
@@ -287,7 +287,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
   Future<void> _loadEvent() async {
     try {
-      final raw = await _native.invokeMethod<String>('loadEvent');
+      final raw = await PlatformBridge.loadEvent();
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       final loaded = PizzaEvent.fromJson(decoded);
@@ -319,7 +319,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   Future<void> _saveEvent() async {
     try {
       final jsonStr = jsonEncode(_event.toJson());
-      await _native.invokeMethod<bool>('saveEvent', {'json': jsonStr});
+      await PlatformBridge.saveEvent(jsonStr);
     } catch (_) {
       // Ignore in widget tests / non-Android hosts
     }
@@ -455,10 +455,10 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     final text = buildGroceryListText(_cfg, result, toppings: _toppings);
 
     try {
-      final res = await _native.invokeMethod<String>('saveToGoogleKeep', {
-        'title': title,
-        'text': text,
-      });
+      final res = await PlatformBridge.saveToGoogleKeep(
+        title: title,
+        text: text,
+      );
       if (!mounted) return;
       if (res == 'keep') {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -468,11 +468,23 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
             duration: Duration(seconds: 3),
           ),
         );
-      } else if (res == 'share') {
+      } else if (res == 'share' || res == 'web_share') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              res == 'web_share'
+                  ? 'Opened share sheet — pick Google Keep to save'
+                  : 'Google Keep not found — opened share sheet',
+            ),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      } else if (res == 'web_keep') {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Google Keep not found — opened share sheet'),
-            duration: Duration(seconds: 3),
+            content: Text(
+                'Copied grocery list & opened Google Keep — paste into a new note'),
+            duration: Duration(seconds: 4),
           ),
         );
       } else {
@@ -499,8 +511,8 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
   Future<void> _openUrl(String url, {String? failMessage}) async {
     try {
-      final ok = await _native.invokeMethod<bool>('openUrl', {'url': url});
-      if (ok != true && mounted) {
+      final ok = await PlatformBridge.openUrl(url);
+      if (!ok && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(failMessage ?? 'Could not open link'),
@@ -527,11 +539,11 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     final title = _event.title.trim().isEmpty ? 'Pizza Night' : _event.title.trim();
 
     try {
-      final ok = await _native.invokeMethod<bool>('shareText', {
-        'title': 'Share $title Invite',
-        'text': inviteText,
-      });
-      if (ok != true) {
+      final ok = await PlatformBridge.shareText(
+        title: 'Share $title Invite',
+        text: inviteText,
+      );
+      if (!ok) {
         await Clipboard.setData(ClipboardData(text: inviteText));
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -589,7 +601,11 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
     if (_googleInitClientId == clean) return;
     try {
-      await GoogleSignIn.instance.initialize(serverClientId: clean);
+      if (kIsWeb) {
+        await GoogleSignIn.instance.initialize(clientId: clean);
+      } else {
+        await GoogleSignIn.instance.initialize(serverClientId: clean);
+      }
       _googleInitClientId = clean;
       if (attemptSilent) {
         final attempt = GoogleSignIn.instance.attemptLightweightAuthentication();
@@ -612,8 +628,9 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
     if (err is GoogleSignInException) {
       return switch (err.code) {
         GoogleSignInExceptionCode.canceled => 'Sign-in cancelled.',
-        GoogleSignInExceptionCode.clientConfigurationError =>
-          'OAuth configuration error. Check that your Android OAuth client matches package "$androidPackageName", SHA-1 "$debugKeystoreSha1", and that you pasted your Web Client ID.',
+        GoogleSignInExceptionCode.clientConfigurationError => kIsWeb
+            ? 'OAuth configuration error. Add this site\'s origin to Authorized JavaScript origins in Google Cloud Console.'
+            : 'OAuth configuration error. Check that your Android OAuth client matches package "$androidPackageName", SHA-1 "$debugKeystoreSha1", and that you pasted your Web Client ID.',
         GoogleSignInExceptionCode.uiUnavailable =>
           'Google Sign-In UI is unavailable on this device.',
         _ => err.description ?? 'Google Sign-In failed (${err.code.name}).',
@@ -928,12 +945,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
   Future<void> _addSingleCalendarEvent(CalendarReminder reminder) async {
     HapticFeedback.lightImpact();
     try {
-      final res = await _native.invokeMethod<String>('addCalendarEvent', {
-        'title': reminder.title,
-        'description': reminder.description,
-        'startMillis': reminder.start.millisecondsSinceEpoch,
-        'endMillis': reminder.end.millisecondsSinceEpoch,
-      });
+      final res = await PlatformBridge.addCalendarEvent(reminder);
       if (!mounted) return;
       final msg = switch (res) {
         'google_calendar' => 'Opening event in Google Calendar',
@@ -961,15 +973,15 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
     final ics = buildIcsFile(reminders);
     try {
-      final res = await _native.invokeMethod<String>('exportCalendarIcs', {
-        'icsContent': ics,
-      });
+      final res = await PlatformBridge.exportCalendarIcs(ics);
       if (!mounted) return;
       final msg = switch (res) {
         'google_calendar' =>
           'Importing ${reminders.length} timed reminders into Google Calendar',
         'calendar' =>
           'Importing ${reminders.length} timed reminders into Calendar',
+        'download' =>
+          'Downloaded pizza_night_schedule.ics (${reminders.length} timed reminders)',
         'share' => 'Opened share sheet with pizza_night_schedule.ics',
         _ => 'Could not export calendar reminders',
       };
@@ -1130,14 +1142,19 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
       ),
       body: SafeArea(
         top: false,
-        child: IndexedStack(
-          index: _tabIndex,
-          children: [
-            _buildScaleTab(result, palette, scheme),
-            _buildPrepTab(result, palette, scheme),
-            _buildTimelineTab(result, palette, scheme),
-            _buildEventTab(result, palette, scheme),
-          ],
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: IndexedStack(
+              index: _tabIndex,
+              children: [
+                _buildScaleTab(result, palette, scheme),
+                _buildPrepTab(result, palette, scheme),
+                _buildTimelineTab(result, palette, scheme),
+                _buildEventTab(result, palette, scheme),
+              ],
+            ),
+          ),
         ),
       ),
       bottomNavigationBar: Container(
@@ -3527,7 +3544,9 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Signed in — tokens refresh automatically.',
+                kIsWeb
+                    ? 'Signed in — when you create a form or refresh RSVPs, allow the Google Forms popup if prompted.'
+                    : 'Signed in — tokens refresh automatically.',
                 style: TextStyle(fontSize: 11.5, color: palette.mutedText),
               ),
             ] else ...[
@@ -3536,26 +3555,38 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                 style: TextStyle(fontSize: 12.5, color: palette.mutedText),
               ),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _signingIn ? null : _signInWithGoogle,
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+              if (kIsWeb)
+                Center(
+                  child: SizedBox(
+                    height: 44,
+                    child: PlatformBridge.buildWebGoogleSignInButton(
+                          isDark:
+                              Theme.of(context).brightness == Brightness.dark,
+                        ) ??
+                        const SizedBox.shrink(),
+                  ),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: _signingIn ? null : _signInWithGoogle,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: _signingIn
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.login_rounded, size: 19),
+                  label: Text(
+                    _signingIn ? 'Signing in...' : 'Sign in with Google',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
-                icon: _signingIn
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.login_rounded, size: 19),
-                label: Text(
-                  _signingIn ? 'Signing in...' : 'Sign in with Google',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
             ],
             if (_authError != null) ...[
               const SizedBox(height: 10),
