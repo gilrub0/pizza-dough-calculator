@@ -2361,6 +2361,10 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
 
   Widget _buildCheeseCard(DoughResult r, DoughPalette palette) {
     final checked = _checkedItems.contains('c_cheese');
+    final isCustom = _cfg.isCustomCheese;
+    final autoG = DoughConfig.defaultCheeseForBallWeight(r.ballWeight);
+    final ratioPct = fmtPct(DoughConfig.defaultCheeseRatio * 100, decimals: 1);
+
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -2448,10 +2452,35 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                             ),
                           ),
                           Text(
-                            'Adjust g per ball',
+                            isCustom
+                                ? 'Custom • auto is ${autoG}g'
+                                : 'Auto ($ratioPct of ${fmtGrams(r.ballWeight)} ball)',
                             style: TextStyle(
                                 fontSize: 12, color: palette.mutedText),
                           ),
+                          if (isCustom)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: InkWell(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    _cfg = _cfg.copyWith(
+                                      clearCheesePerBallG: true,
+                                    );
+                                  });
+                                },
+                                child: Text(
+                                  'Reset to auto (${autoG}g)',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        Theme.of(context).colorScheme.primary,
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -2462,8 +2491,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                       HapticFeedback.selectionClick();
                       setState(() {
                         _cfg = _cfg.copyWith(
-                          cheesePerBallG:
-                              math.max(20, _cfg.cheesePerBallG - 10),
+                          cheesePerBallG: math.max(20, r.cheesePerBallG - 10),
                         );
                       });
                     },
@@ -2472,7 +2500,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                   SizedBox(
                     width: 48,
                     child: Text(
-                      '${_cfg.cheesePerBallG}g',
+                      '${r.cheesePerBallG}g',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 13,
@@ -2487,8 +2515,7 @@ class _CalculatorHomePageState extends State<CalculatorHomePage> {
                       HapticFeedback.selectionClick();
                       setState(() {
                         _cfg = _cfg.copyWith(
-                          cheesePerBallG:
-                              math.min(300, _cfg.cheesePerBallG + 10),
+                          cheesePerBallG: math.min(300, r.cheesePerBallG + 10),
                         );
                       });
                     },

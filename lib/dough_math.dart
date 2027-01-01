@@ -173,9 +173,19 @@ class DoughConfig {
   final int coldBulkDays;
   final int sameDayHours;
   final bool highPrecision; // false = 1g (0.1g for <5g), true = 0.1g
-  final int cheesePerBallG;
+  final int? cheesePerBallG;
   final int? manualBatches;
   final DateTime? targetBakeTime;
+
+  static const double defaultCheeseRatio = 60.0 / 280.0;
+
+  static int defaultCheeseForBallWeight(double ballWeight) =>
+      math.max(10, (ballWeight * defaultCheeseRatio).round());
+
+  int get effectiveCheesePerBallG =>
+      cheesePerBallG ?? defaultCheeseForBallWeight(ballWeight);
+
+  bool get isCustomCheese => cheesePerBallG != null;
 
   const DoughConfig({
     this.doughType = DoughType.poolish,
@@ -192,7 +202,7 @@ class DoughConfig {
     this.coldBulkDays = 4,
     this.sameDayHours = 6,
     this.highPrecision = false,
-    this.cheesePerBallG = 100,
+    this.cheesePerBallG,
     this.manualBatches,
     this.targetBakeTime,
   });
@@ -259,6 +269,7 @@ class DoughConfig {
     int? sameDayHours,
     bool? highPrecision,
     int? cheesePerBallG,
+    bool clearCheesePerBallG = false,
     int? manualBatches,
     bool clearManualBatches = false,
     DateTime? targetBakeTime,
@@ -279,7 +290,9 @@ class DoughConfig {
       coldBulkDays: coldBulkDays ?? this.coldBulkDays,
       sameDayHours: sameDayHours ?? this.sameDayHours,
       highPrecision: highPrecision ?? this.highPrecision,
-      cheesePerBallG: cheesePerBallG ?? this.cheesePerBallG,
+      cheesePerBallG: clearCheesePerBallG
+          ? null
+          : (cheesePerBallG ?? this.cheesePerBallG),
       manualBatches:
           clearManualBatches ? null : (manualBatches ?? this.manualBatches),
       targetBakeTime:
@@ -317,6 +330,7 @@ class DoughResult {
   final double muttiCansExact;
   final int muttiCansToBuy;
   final int garlicCloves;
+  final int cheesePerBallG;
   final int totalCheeseG;
 
   const DoughResult({
@@ -348,6 +362,7 @@ class DoughResult {
     required this.muttiCansExact,
     required this.muttiCansToBuy,
     required this.garlicCloves,
+    required this.cheesePerBallG,
     required this.totalCheeseG,
   });
 
@@ -435,7 +450,8 @@ class DoughResult {
     final muttiExact = exactBalls / 5.0;
     final muttiBuy = math.max(1, muttiExact.ceil());
     final cloves = math.max(1, (exactBalls * 2.0).round());
-    final totalCheese = (exactBalls * cfg.cheesePerBallG).round();
+    final cheesePerBall = cfg.effectiveCheesePerBallG;
+    final totalCheese = (exactBalls * cheesePerBall).round();
 
     return DoughResult(
       doughType: cfg.doughType,
@@ -466,6 +482,7 @@ class DoughResult {
       muttiCansExact: muttiExact,
       muttiCansToBuy: muttiBuy,
       garlicCloves: cloves,
+      cheesePerBallG: cheesePerBall,
       totalCheeseG: totalCheese,
     );
   }
@@ -776,7 +793,7 @@ String buildRecipeShareText(
     '- Spices (to taste)',
     '',
     'CHEESE',
-    '- Mozzarella / Cheese: ${r.totalCheeseG}g (${cfg.cheesePerBallG}g/ball)',
+    '- Mozzarella / Cheese: ${r.totalCheeseG}g (${r.cheesePerBallG}g/ball)',
   ]);
 
   final activeToppings = toppings.where((t) => t.name.trim().isNotEmpty).toList();
@@ -817,7 +834,7 @@ String buildGroceryListText(
     '☐ Spices for sauce (blend with stick blender)',
     '',
     'Cheese:',
-    '☐ Mozzarella / cheese: ${r.totalCheeseG}g (${cfg.cheesePerBallG}g/ball)',
+    '☐ Mozzarella / cheese: ${r.totalCheeseG}g (${r.cheesePerBallG}g/ball)',
   ];
 
   final neededToppings =

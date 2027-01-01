@@ -26,7 +26,8 @@ void main() {
     expect(r.muttiCansExact, closeTo(0.8, 0.01));
     expect(r.muttiCansToBuy, 1);
     expect(r.garlicCloves, 8);
-    expect(r.totalCheeseG, 400);
+    expect(r.cheesePerBallG, 60);
+    expect(r.totalCheeseG, 240);
   });
 
   test('sauce scales at 1 Mutti Polpa can and 10 garlic cloves per 5 balls', () {
@@ -39,6 +40,29 @@ void main() {
     expect(r10.muttiCansExact, closeTo(2.0, 0.01));
     expect(r10.muttiCansToBuy, 2);
     expect(r10.garlicCloves, 20);
+  });
+
+  test('cheese scales proportionally with ball weight (60g per 280g ball)', () {
+    final r280 = DoughResult.calculate(const DoughConfig(balls: 4, ballWeight: 280));
+    expect(r280.cheesePerBallG, 60);
+    expect(r280.totalCheeseG, 240);
+
+    final rBigger = DoughResult.calculate(const DoughConfig(balls: 4, ballWeight: 350));
+    expect(rBigger.cheesePerBallG, 75);
+    expect(rBigger.totalCheeseG, 300);
+
+    final rSmaller = DoughResult.calculate(const DoughConfig(balls: 4, ballWeight: 210));
+    expect(rSmaller.cheesePerBallG, 45);
+    expect(rSmaller.totalCheeseG, 180);
+
+    final custom = const DoughConfig(balls: 4, ballWeight: 280, cheesePerBallG: 90);
+    final rCustom = DoughResult.calculate(custom);
+    expect(rCustom.cheesePerBallG, 90);
+    expect(rCustom.totalCheeseG, 360);
+
+    final resetAuto = custom.copyWith(clearCheesePerBallG: true);
+    expect(resetAuto.isCustomCheese, isFalse);
+    expect(DoughResult.calculate(resetAuto).cheesePerBallG, 60);
   });
 
   test('extractGoogleFormId handles edit URLs, raw IDs, and responder URLs', () {

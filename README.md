@@ -26,7 +26,7 @@ A cross-platform **Android app & Web PWA** (built with Flutter & Material 3) for
 
 ### Shared Sauce & Cheese
 - **Sauce:** `1` Mutti Polpa can & `10` garlic confit cloves per `5` dough balls, blended with spices using a stick blender
-- **Cheese:** `100g` per ball (adjustable in-app)
+- **Cheese:** Scales automatically by ball weight (`60g` per `280g` ball, `~21.4%`), with manual override and one-tap reset to auto
 
 ## Features
 - **Scale tab:** Switch between **Multi-Day** and **One Day**, scale by **Dough Balls** or **Total Flour**, quick presets, adjustable baker's percentages (poolish share in Multi-Day mode; olive oil & honey/sugar in One Day mode), stacked dough composition bar, and per-ball breakdown
@@ -55,7 +55,7 @@ Only **one person** (the app owner) needs to do this — other users just need t
    - `https://gilrub0.github.io`
 
 ## Install Android APK
-A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is included at [`releases/pizza-night-v1.6.1.apk`](releases/pizza-night-v1.6.1.apk).
+A prebuilt universal release APK (Android 7.0+, debug-signed for sideloading) is included at [`releases/pizza-night-v1.6.2.apk`](releases/pizza-night-v1.6.2.apk).
 
 ## Development
 
